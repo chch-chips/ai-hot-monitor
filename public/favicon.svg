@@ -1,0 +1,22 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="64" height="64" rx="16" fill="#050508"/>
+  <rect x="1" y="1" width="62" height="62" rx="15" stroke="url(#border)" stroke-opacity="0.8" stroke-width="2"/>
+  <circle cx="32" cy="32" r="21" stroke="#D0BCFF" stroke-opacity="0.22" stroke-width="2"/>
+  <circle cx="32" cy="32" r="13" stroke="#D0BCFF" stroke-opacity="0.3" stroke-width="2"/>
+  <path d="M18 37C22.2 31.2 25.9 28.3 29.1 28.3C32.4 28.3 34.4 34.8 37.8 34.8C40.3 34.8 43 32.9 46 29.1" stroke="url(#signal)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 13V20M32 44V51M13 32H20M44 32H51" stroke="#4EDEA3" stroke-opacity="0.65" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="4.5" fill="#4EDEA3"/>
+  <circle cx="32" cy="32" r="7.5" stroke="#4EDEA3" stroke-opacity="0.22" stroke-width="2"/>
+  <defs>
+    <linearGradient id="border" x1="6" y1="4" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D0BCFF"/>
+      <stop offset="0.55" stop-color="#A078FF"/>
+      <stop offset="1" stop-color="#4EDEA3"/>
+    </linearGradient>
+    <linearGradient id="signal" x1="18" y1="29" x2="46" y2="37" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F4F1FF"/>
+      <stop offset="0.52" stop-color="#D0BCFF"/>
+      <stop offset="1" stop-color="#A078FF"/>
+    </linearGradient>
+  </defs>
+</svg>

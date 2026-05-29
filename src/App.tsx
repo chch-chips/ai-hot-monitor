@@ -19,19 +19,19 @@ import {
   Trash2,
   Zap
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { motion, useScroll, useTransform } from "motion/react";
+import { type CSSProperties, type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./lib/api";
 import { cn } from "./lib/utils";
 import type { Health, Hit, Hotspot, Keyword, MonitorEvent, ScanDiagnostic, Scope } from "./types";
 
 type NoticeState = NotificationPermission | "unsupported";
-type ViewId = "monitor" | "news" | "timeline";
+type SectionId = "hotspots" | "monitoring" | "timeline";
 
-const views: Array<{ id: ViewId; label: string; hint: string; icon: typeof Search }> = [
-  { id: "monitor", label: "监控词", hint: "输入与轮询", icon: Search },
-  { id: "news", label: "热点新闻", hint: "命中与证据", icon: Flame },
-  { id: "timeline", label: "事件时间线", hint: "扫描与诊断", icon: Clock3 }
+const sections: Array<{ id: SectionId; label: string; hint: string; icon: typeof Flame }> = [
+  { id: "hotspots", label: "Hotspots", hint: "热点新闻", icon: Flame },
+  { id: "monitoring", label: "Monitoring", hint: "监控词", icon: Search },
+  { id: "timeline", label: "Timeline", hint: "事件时间线", icon: Clock3 }
 ];
 
 const dateTime = (value?: string) => (value ? new Date(value).toLocaleString("zh-CN") : "尚未扫描");
@@ -58,14 +58,25 @@ function Spotlight() {
     <div className="spotlight" aria-hidden="true">
       <motion.span
         className="spotlight-core"
-        animate={{ x: [-90, 70, -90], opacity: [0.42, 0.72, 0.42] }}
+        animate={{ x: [-120, 90, -120], opacity: [0.5, 0.78, 0.5] }}
         transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
       />
       <motion.span
         className="spotlight-soft"
-        animate={{ x: [100, -40, 100], y: [-20, 25, -20], opacity: [0.22, 0.44, 0.22] }}
+        animate={{ x: [100, -50, 100], y: [-30, 26, -30], opacity: [0.28, 0.54, 0.28] }}
         transition={{ duration: 12, repeat: Infinity, ease: "easeInOut" }}
       />
+    </div>
+  );
+}
+
+function BackgroundBeams() {
+  return (
+    <div className="beam-field" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+      <span />
     </div>
   );
 }
@@ -73,41 +84,30 @@ function Spotlight() {
 function Meteors() {
   return (
     <div className="meteors" aria-hidden="true">
-      {Array.from({ length: 9 }).map((_, index) => (
-        <span key={index} style={{ "--delay": `${index * 1.45}s`, "--left": `${8 + index * 11}%` } as React.CSSProperties} />
+      {Array.from({ length: 11 }).map((_, index) => (
+        <span key={index} style={{ "--delay": `${index * 1.25}s`, "--left": `${6 + index * 9}%` } as CSSProperties} />
       ))}
     </div>
-  );
-}
-
-function PageShell({ children }: { children: React.ReactNode }) {
-  return (
-    <motion.section
-      className="view-shell"
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.24, ease: "easeOut" }}
-    >
-      {children}
-    </motion.section>
   );
 }
 
 function SectionHeader({
   eyebrow,
   title,
+  description,
   children
 }: {
   eyebrow: string;
   title: string;
-  children?: React.ReactNode;
+  description?: string;
+  children?: ReactNode;
 }) {
   return (
     <div className="section-header">
       <div>
         <p className="eyebrow">{eyebrow}</p>
         <h2>{title}</h2>
+        {description && <p>{description}</p>}
       </div>
       {children}
     </div>
@@ -116,7 +116,7 @@ function SectionHeader({
 
 function StatTile({ label, value, icon: Icon }: { label: string; value: string | number; icon: typeof Activity }) {
   return (
-    <motion.div className="stat-tile" whileHover={{ y: -3 }} transition={{ duration: 0.2 }}>
+    <motion.div className="stat-tile aurora-card" whileHover={{ y: -4 }} transition={{ duration: 0.2 }}>
       <Icon size={18} />
       <strong>{value}</strong>
       <span>{label}</span>
@@ -128,7 +128,7 @@ function ScoreOrb({ value }: { value: number }) {
   return <span className={cn("score-orb", scoreTone(value))}>{Math.round(value)}</span>;
 }
 
-function EmptyState({ children }: { children: React.ReactNode }) {
+function EmptyState({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
 }
 
@@ -140,7 +140,7 @@ export function App() {
   const [hotspots, setHotspots] = useState<Hotspot[]>([]);
   const [events, setEvents] = useState<MonitorEvent[]>([]);
   const [diagnostics, setDiagnostics] = useState<ScanDiagnostic[]>([]);
-  const [activeView, setActiveView] = useState<ViewId>("news");
+  const [activeSection, setActiveSection] = useState<SectionId>("hotspots");
   const [selectedHitId, setSelectedHitId] = useState<string | null>(null);
   const [keywordText, setKeywordText] = useState("");
   const [scopeText, setScopeText] = useState("");
@@ -154,6 +154,20 @@ export function App() {
   const [notice, setNotice] = useState<NoticeState>(() =>
     "Notification" in window ? Notification.permission : "unsupported"
   );
+  const heroRef = useRef<HTMLElement | null>(null);
+  const sectionRefs = useRef<Record<SectionId, HTMLElement | null>>({
+    hotspots: null,
+    monitoring: null,
+    timeline: null
+  });
+
+  const { scrollY } = useScroll();
+  const heroScale = useTransform(scrollY, [0, 120, 440], [1, 0.72, 0.145]);
+  const heroX = useTransform(scrollY, [0, 440], ["0vw", "-38vw"]);
+  const heroY = useTransform(scrollY, [0, 440], ["0vh", "-42vh"]);
+  const heroOpacity = useTransform(scrollY, [0, 340, 470], [1, 0.88, 0]);
+  const navLogoOpacity = useTransform(scrollY, [260, 420], [0, 1]);
+  const navLogoX = useTransform(scrollY, [260, 420], [-10, 0]);
 
   const refresh = useCallback(async () => {
     const [nextHealth, nextKeywords, nextScopes, nextHits, nextHotspots, nextEvents, nextDiagnostics] = await Promise.all([
@@ -200,6 +214,23 @@ export function App() {
     source.addEventListener("scan", onEvent);
     return () => source.close();
   }, [notice, refresh]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const probe = window.scrollY + 150;
+      for (let index = sections.length - 1; index >= 0; index -= 1) {
+        const section = sections[index];
+        const node = sectionRefs.current[section.id];
+        if (node && node.offsetTop <= probe) {
+          setActiveSection(section.id);
+          return;
+        }
+      }
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const selectedHit = useMemo(
     () => hits.find((hit) => hit.id === selectedHitId) ?? hits[0],
@@ -281,6 +312,10 @@ export function App() {
     }
   };
 
+  const scrollToSection = (id: SectionId) => {
+    sectionRefs.current[id]?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const renderKeywordChips = (items: Keyword[]) => (
     <div className="chip-stack">
       {items.length === 0 && <EmptyState>还没有监控词。添加一个你真正在意的 AI 方向，然后手动扫描。</EmptyState>}
@@ -315,344 +350,90 @@ export function App() {
     </div>
   );
 
-  const monitorView = (
-    <PageShell>
-      <div className="monitor-grid">
-        <section className="surface input-surface">
-          <SectionHeader eyebrow="Monitor" title="监控词与热点范围">
-            <Search size={20} />
-          </SectionHeader>
-
-          <form onSubmit={submitKeyword} className="input-row">
-            <label htmlFor="keyword">监控词</label>
-            <div className="input-action">
-              <input
-                id="keyword"
-                value={keywordText}
-                onChange={(event) => setKeywordText(event.target.value)}
-                placeholder="OpenAI 模型更新"
-              />
-              <button className="btn-primary" aria-label="添加监控词">
-                <Plus size={18} />
-              </button>
-            </div>
-          </form>
-          {renderKeywordChips(keywords)}
-
-          <form onSubmit={submitScope} className="input-row">
-            <label htmlFor="scope">热点范围</label>
-            <div className="input-action">
-              <input
-                id="scope"
-                value={scopeText}
-                onChange={(event) => setScopeText(event.target.value)}
-                placeholder="AI 编程"
-              />
-              <button className="btn-primary" aria-label="添加热点范围">
-                <Plus size={18} />
-              </button>
-            </div>
-          </form>
-          {renderScopeChips(scopes)}
-        </section>
-
-        <section className="surface action-surface">
-          <SectionHeader eyebrow="Cadence" title="轮询与扫描">
-            <SlidersHorizontal size={20} />
-          </SectionHeader>
-
-          <div className="scan-actions">
-            <button className="btn-primary" onClick={() => runScan("keywords")} disabled={loading}>
-              {loading ? <Loader2 className="spin" size={17} /> : <RefreshCw size={17} />}
-              扫描监控词
-            </button>
-            <button className="btn-primary" onClick={() => runScan("scopes")} disabled={loading}>
-              {loading ? <Loader2 className="spin" size={17} /> : <Radar size={17} />}
-              聚合热点
-            </button>
-          </div>
-
-          <div className="polling-panel" aria-label="定时轮询设置">
-            <div className="polling-toggle">
-              <span>
-                <strong>定时轮询</strong>
-                <small>{pollingEnabled ? "后台会按周期自动扫描" : "只保留手动扫描"}</small>
-              </span>
-              <button
-                type="button"
-                className={cn("toggle", pollingEnabled && "on")}
-                onClick={() => setPollingEnabled((value) => !value)}
-                aria-pressed={pollingEnabled}
-              >
-                {pollingEnabled ? "开" : "关"}
-              </button>
-            </div>
-            <div className="polling-grid">
-              <label>
-                监控词分钟
-                <input
-                  type="number"
-                  min={1}
-                  max={1440}
-                  value={keywordMinutes}
-                  onChange={(event) => setKeywordMinutes(Number(event.target.value))}
-                />
-              </label>
-              <label>
-                热点分钟
-                <input
-                  type="number"
-                  min={1}
-                  max={1440}
-                  value={scopeMinutes}
-                  onChange={(event) => setScopeMinutes(Number(event.target.value))}
-                />
-              </label>
-            </div>
-            <button className="btn-primary save-polling" type="button" onClick={savePolling} disabled={pollingSaving}>
-              {pollingSaving ? <Loader2 className="spin" size={17} /> : <SlidersHorizontal size={17} />}
-              保存节奏
-            </button>
-          </div>
-
-          <div className="quiet-note">
-            <Sparkles size={18} />
-            <p>界面只展示通过相关性、真实性、热度和风险过滤后的信号，低质量候选会留在诊断和日志里。</p>
-          </div>
-        </section>
-      </div>
-    </PageShell>
-  );
-
-  const newsView = (
-    <PageShell>
-      <div className="stats-grid">
-        <StatTile label="命中信号" value={hits.length} icon={Zap} />
-        <StatTile label="平均热度" value={averageHeat} icon={Gauge} />
-        <StatTile label="高可信命中" value={trustedHits} icon={ShieldCheck} />
-        <StatTile label="热点聚合" value={hotspots.length} icon={Radar} />
-      </div>
-
-      <div className="news-grid">
-        <section className="surface feed-surface" aria-label="热点新闻列表">
-          <SectionHeader eyebrow="Signal Feed" title="热点新闻">
-            <Flame size={20} />
-          </SectionHeader>
-          <div className="hit-list">
-            {hits.length === 0 && <EmptyState>还没有命中。添加监控词后点击扫描，第一束信号会出现在这里。</EmptyState>}
-            {hits.map((hit) => (
-              <motion.button
-                className={cn("hit-card", selectedHit?.id === hit.id && "selected")}
-                key={hit.id}
-                onClick={() => setSelectedHitId(hit.id)}
-                whileHover={{ y: -2 }}
-                whileTap={{ scale: 0.99 }}
-              >
-                <ScoreOrb value={hit.evaluation.hotnessScore} />
-                <span className="hit-body">
-                  <strong>{hit.candidate.title}</strong>
-                  <span>{hit.evaluation.summary}</span>
-                  <small>
-                    {hit.query} · {hit.candidate.source} · {dateTime(hit.createdAt)}
-                  </small>
-                </span>
-              </motion.button>
-            ))}
-          </div>
-        </section>
-
-        <aside className="surface detail-surface" aria-label="热点详情">
-          <SectionHeader eyebrow="Evidence" title="判定详情">
-            <Telescope size={20} />
-          </SectionHeader>
-          {selectedHit ? (
-            <article className="detail">
-              <h3>{selectedHit.candidate.title}</h3>
-              <p>{selectedHit.evaluation.summary}</p>
-              <div className="metric-grid">
-                <span>
-                  <strong>{Math.round(selectedHit.evaluation.confidence * 100)}%</strong>
-                  置信度
-                </span>
-                <span>
-                  <strong>{Math.round(selectedHit.evaluation.hotnessScore)}</strong>
-                  热度
-                </span>
-                <span>
-                  <strong>{selectedHit.evaluation.isLikelyAuthentic ? "可信" : "可疑"}</strong>
-                  真实性
-                </span>
-              </div>
-              <div className="tags">
-                {selectedHit.evaluation.riskFlags.length === 0 ? (
-                  <span>暂无风险标签</span>
-                ) : (
-                  selectedHit.evaluation.riskFlags.map((flag) => <span key={flag}>{flag}</span>)
-                )}
-              </div>
-              <h4>证据</h4>
-              <ul>
-                {selectedHit.evaluation.evidence.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-              {selectedHit.candidate.sourceEvidence?.length ? (
-                <>
-                  <h4>来源证据</h4>
-                  <div className="source-evidence">
-                    {selectedHit.candidate.sourceEvidence.map((item, index) => (
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        key={`${item.source}-${item.title}-${index}`}
-                      >
-                        <strong>{item.title}</strong>
-                        <span>
-                          {item.source} · {item.author ?? "未知作者"} · {dateTime(item.publishedAt)}
-                        </span>
-                        {evidenceMetricText(item.metrics) && <small>{evidenceMetricText(item.metrics)}</small>}
-                      </a>
-                    ))}
-                  </div>
-                </>
-              ) : null}
-              <a href={selectedHit.candidate.url} target="_blank" rel="noreferrer" className="source-link btn-primary">
-                打开来源 <ExternalLink size={16} />
-              </a>
-            </article>
-          ) : (
-            <EmptyState>选择一条命中查看 AI 判定、证据和风险。</EmptyState>
-          )}
-        </aside>
-      </div>
-    </PageShell>
-  );
-
-  const timelineView = (
-    <PageShell>
-      <div className="timeline-grid">
-        <section className="surface event-surface">
-          <SectionHeader eyebrow="Timeline" title="事件时间线">
-            <Activity size={20} />
-          </SectionHeader>
-          <div className="events">
-            {events.length === 0 && <EmptyState>还没有事件。扫描后这里会记录命中、热点、警告和扫描状态。</EmptyState>}
-            {events.slice(0, 18).map((event) => (
-              <article key={event.id} className={cn("event-item", event.type)}>
-                <span>{dateTime(event.createdAt)}</span>
-                <strong>{event.title}</strong>
-                <p>{event.message}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <aside className="side-stack">
-          <section className="surface hotspot-surface">
-            <SectionHeader eyebrow="Radar" title="热点雷达">
-              <Radar size={20} />
-            </SectionHeader>
-            <div className="hotspots">
-              {hotspots.length === 0 && <EmptyState>还没有聚合热点。</EmptyState>}
-              {hotspots.map((hotspot) => (
-                <article key={hotspot.id} className="hotspot">
-                  <ScoreOrb value={hotspot.score} />
-                  <div>
-                    <strong>{hotspot.title}</strong>
-                    <p>{hotspot.summary}</p>
-                    <small>
-                      {hotspot.scope} · {hotspot.sources.length} 个来源
-                    </small>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
-
-          <section className="surface diagnostic-surface">
-            <SectionHeader eyebrow="Diagnostics" title="扫描诊断">
-              <Telescope size={20} />
-            </SectionHeader>
-            <div className="diagnostics">
-              {diagnostics.length === 0 && <EmptyState>还没有诊断记录。手动扫描后这里会显示来源抓取和过滤情况。</EmptyState>}
-              {diagnostics.slice(0, 5).map((diagnostic) => (
-                <article key={diagnostic.id} className="diagnostic">
-                  <div className="diagnostic-head">
-                    <strong>{diagnostic.query}</strong>
-                    <span>{dateTime(diagnostic.finishedAt)}</span>
-                  </div>
-                  <div className="diagnostic-metrics">
-                    <span>候选 {diagnostic.candidateCount}</span>
-                    <span>评估 {diagnostic.evaluatedCount}</span>
-                    <span>保存 {diagnostic.savedHits}</span>
-                  </div>
-                  <div className="source-mini">
-                    {diagnostic.sources.slice(0, 8).map((source) => (
-                      <span
-                        className={source.status === "failed" ? "source-failed" : source.returnedCount > 0 ? "source-ok" : ""}
-                        key={`${diagnostic.id}-${source.source}`}
-                      >
-                        {source.source}: {source.returnedCount}
-                      </span>
-                    ))}
-                  </div>
-                  {diagnostic.filtered.length > 0 && (
-                    <p className="filter-summary">
-                      {diagnostic.filtered.slice(0, 3).map((item) => `${item.reason} x ${item.count}`).join(" / ")}
-                    </p>
-                  )}
-                  {diagnostic.warnings.length > 0 && <p className="filter-summary warn-text">{diagnostic.warnings[0]}</p>}
-                </article>
-              ))}
-            </div>
-          </section>
-        </aside>
-      </div>
-    </PageShell>
-  );
-
   return (
     <main className="app-shell">
       <Spotlight />
+      <BackgroundBeams />
       <Meteors />
 
-      <section className="hero-shell" aria-label="系统状态">
-        <div className="hero-copy">
-          <p className="hero-eyebrow">
-            <span className="inline-block w-1.5 h-1.5 rounded-full bg-accent animate-pulse" aria-hidden="true" />
-            AI Hot Monitor
-          </p>
-          <h1 className="hero-title">
-            热点<em>信号</em>监控室
-          </h1>
-          <p className="hero-subtitle">每天打开，只看值得行动的 AI 新鲜信号。</p>
-        </div>
-        <div className="status-dock">
-          <span className={cn("pill", health?.aiConfigured ? "ok" : "warn")}>
-            {health?.aiConfigured ? <ShieldCheck size={16} /> : <CircleAlert size={16} />}
-            {health?.aiConfigured ? "DeepSeek 已接入" : "未配置 Key"}
-          </span>
-          <span className="pill">
-            <Activity size={16} />
-            {health
-              ? health.polling.enabled
-                ? `${health.keywordPollMinutes}/${health.scopePollMinutes} 分钟轮询`
-                : "轮询已关闭"
-              : "加载中"}
-          </span>
-          {latestDiagnostic && (
-            <span className="pill muted">
-              <Telescope size={16} />
-              最近保存 {latestDiagnostic.savedHits}
-            </span>
-          )}
+      <header className="top-nav" aria-label="主菜单">
+        <button className="nav-brand" onClick={() => heroRef.current?.scrollIntoView({ behavior: "smooth" })} aria-label="回到顶部">
+          <motion.span style={{ opacity: navLogoOpacity, x: navLogoX }}>Hotspot AI</motion.span>
+        </button>
+        <nav className="nav-links">
+          {sections.map((section) => {
+            const Icon = section.icon;
+            return (
+              <button
+                key={section.id}
+                className={cn("nav-link", activeSection === section.id && "active")}
+                onClick={() => scrollToSection(section.id)}
+                aria-current={activeSection === section.id ? "page" : undefined}
+              >
+                <Icon size={17} />
+                <span>
+                  <strong>{section.label}</strong>
+                  <small>{section.hint}</small>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+        <div className="nav-actions">
           <button className="icon-button" onClick={() => setShowPolling((value) => !value)} aria-label="展开轮询设置">
             <SlidersHorizontal size={18} />
           </button>
           <button className="icon-button" onClick={requestNotice} aria-label="请求浏览器通知权限">
             {notice === "granted" ? <BellRing size={18} /> : <Bell size={18} />}
           </button>
+        </div>
+      </header>
+
+      <section className="hero-shell" ref={heroRef} aria-label="Hotspot AI">
+        <div className="hero-aura" aria-hidden="true" />
+        <motion.div
+          className="hero-title-wrap"
+          style={{ scale: heroScale, x: heroX, y: heroY, opacity: heroOpacity }}
+          transition={{ type: "spring", stiffness: 120, damping: 26 }}
+        >
+          <p className="hero-eyebrow">
+            <span aria-hidden="true" />
+            AI Hot Monitor
+          </p>
+          <h1 className="hero-title">Hotspot AI</h1>
+          <p className="hero-subtitle">只留下值得行动的 AI 信号。</p>
+        </motion.div>
+
+        <div className="hero-command">
+          <div className="status-dock">
+            <span className={cn("pill", health?.aiConfigured ? "ok" : "warn")}>
+              {health?.aiConfigured ? <ShieldCheck size={16} /> : <CircleAlert size={16} />}
+              {health?.aiConfigured ? "DeepSeek 已接入" : "未配置 Key"}
+            </span>
+            <span className="pill">
+              <Activity size={16} />
+              {health
+                ? health.polling.enabled
+                  ? `${health.keywordPollMinutes}/${health.scopePollMinutes} 分钟轮询`
+                  : "轮询已关闭"
+                : "加载中"}
+            </span>
+            {latestDiagnostic && (
+              <span className="pill muted">
+                <Telescope size={16} />
+                最近保存 {latestDiagnostic.savedHits}
+              </span>
+            )}
+          </div>
+          <div className="hero-actions">
+            <button className="btn-primary" onClick={() => runScan("keywords")} disabled={loading}>
+              {loading ? <Loader2 className="spin" size={17} /> : <Zap size={17} />}
+              立即扫描
+            </button>
+            <button className="btn-ghost" onClick={() => scrollToSection("hotspots")}>
+              进入工作台
+            </button>
+          </div>
         </div>
       </section>
 
@@ -708,31 +489,306 @@ export function App() {
         </div>
       )}
 
-      <nav className="menu-rail" aria-label="主菜单">
-        {views.map((view) => {
-          const Icon = view.icon;
-          return (
-            <button
-              key={view.id}
-              className={cn("menu-item", activeView === view.id && "active")}
-              onClick={() => setActiveView(view.id)}
-              aria-current={activeView === view.id ? "page" : undefined}
-            >
-              <Icon size={19} />
-              <span>
-                <strong>{view.label}</strong>
-                <small>{view.hint}</small>
-              </span>
-            </button>
-          );
-        })}
-      </nav>
+      <section
+        className="workspace-section"
+        ref={(node) => {
+          sectionRefs.current.hotspots = node;
+        }}
+      >
+        <div className="stats-grid">
+          <StatTile label="命中信号" value={hits.length} icon={Zap} />
+          <StatTile label="平均热度" value={averageHeat} icon={Gauge} />
+          <StatTile label="高可信命中" value={trustedHits} icon={ShieldCheck} />
+          <StatTile label="热点聚合" value={hotspots.length} icon={Radar} />
+        </div>
 
-      <AnimatePresence mode="wait">
-        {activeView === "monitor" && <div key="monitor">{monitorView}</div>}
-        {activeView === "news" && <div key="news">{newsView}</div>}
-        {activeView === "timeline" && <div key="timeline">{timelineView}</div>}
-      </AnimatePresence>
+        <div className="news-grid">
+          <section className="surface feed-surface" aria-label="热点新闻列表">
+            <SectionHeader eyebrow="Signal Feed" title="热点新闻" description="AI 过滤后的高价值变化，按热度和可信度进入你的视野。">
+              <Flame size={20} />
+            </SectionHeader>
+            <div className="hit-list">
+              {hits.length === 0 && <EmptyState>还没有命中。添加监控词后点击扫描，第一束信号会出现在这里。</EmptyState>}
+              {hits.map((hit) => (
+                <motion.button
+                  className={cn("hit-card aurora-card", selectedHit?.id === hit.id && "selected")}
+                  key={hit.id}
+                  onClick={() => setSelectedHitId(hit.id)}
+                  whileHover={{ y: -2 }}
+                  whileTap={{ scale: 0.99 }}
+                >
+                  <ScoreOrb value={hit.evaluation.hotnessScore} />
+                  <span className="hit-body">
+                    <strong>{hit.candidate.title}</strong>
+                    <span>{hit.evaluation.summary}</span>
+                    <small>
+                      {hit.query} · {hit.candidate.source} · {dateTime(hit.createdAt)}
+                    </small>
+                  </span>
+                </motion.button>
+              ))}
+            </div>
+          </section>
+
+          <aside className="surface detail-surface" aria-label="热点详情">
+            <SectionHeader eyebrow="Evidence" title="判定详情" description="摘要、证据、风险和原始来源留在同一个视野里。">
+              <Telescope size={20} />
+            </SectionHeader>
+            {selectedHit ? (
+              <article className="detail">
+                <h3>{selectedHit.candidate.title}</h3>
+                <p>{selectedHit.evaluation.summary}</p>
+                <div className="metric-grid">
+                  <span>
+                    <strong>{Math.round(selectedHit.evaluation.confidence * 100)}%</strong>
+                    置信度
+                  </span>
+                  <span>
+                    <strong>{Math.round(selectedHit.evaluation.hotnessScore)}</strong>
+                    热度
+                  </span>
+                  <span>
+                    <strong>{selectedHit.evaluation.isLikelyAuthentic ? "可信" : "可疑"}</strong>
+                    真实性
+                  </span>
+                </div>
+                <div className="tags">
+                  {selectedHit.evaluation.riskFlags.length === 0 ? (
+                    <span>暂无风险标签</span>
+                  ) : (
+                    selectedHit.evaluation.riskFlags.map((flag) => <span key={flag}>{flag}</span>)
+                  )}
+                </div>
+                <h4>证据</h4>
+                <ul>
+                  {selectedHit.evaluation.evidence.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+                {selectedHit.candidate.sourceEvidence?.length ? (
+                  <>
+                    <h4>来源证据</h4>
+                    <div className="source-evidence">
+                      {selectedHit.candidate.sourceEvidence.map((item, index) => (
+                        <a href={item.url} target="_blank" rel="noreferrer" key={`${item.source}-${item.title}-${index}`}>
+                          <strong>{item.title}</strong>
+                          <span>
+                            {item.source} · {item.author ?? "未知作者"} · {dateTime(item.publishedAt)}
+                          </span>
+                          {evidenceMetricText(item.metrics) && <small>{evidenceMetricText(item.metrics)}</small>}
+                        </a>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+                <a href={selectedHit.candidate.url} target="_blank" rel="noreferrer" className="source-link btn-primary">
+                  打开来源 <ExternalLink size={16} />
+                </a>
+              </article>
+            ) : (
+              <EmptyState>选择一条命中查看 AI 判定、证据和风险。</EmptyState>
+            )}
+          </aside>
+        </div>
+      </section>
+
+      <section
+        className="workspace-section"
+        ref={(node) => {
+          sectionRefs.current.monitoring = node;
+        }}
+      >
+        <div className="monitor-grid">
+          <section className="surface input-surface">
+            <SectionHeader eyebrow="Monitoring" title="监控词与热点范围" description="把你关心的 AI 方向沉淀成长期信号源。">
+              <Search size={20} />
+            </SectionHeader>
+
+            <form onSubmit={submitKeyword} className="input-row">
+              <label htmlFor="keyword">监控词</label>
+              <div className="input-action">
+                <input
+                  id="keyword"
+                  value={keywordText}
+                  onChange={(event) => setKeywordText(event.target.value)}
+                  placeholder="OpenAI 模型更新"
+                />
+                <button className="btn-primary" aria-label="添加监控词">
+                  <Plus size={18} />
+                </button>
+              </div>
+            </form>
+            {renderKeywordChips(keywords)}
+
+            <form onSubmit={submitScope} className="input-row">
+              <label htmlFor="scope">热点范围</label>
+              <div className="input-action">
+                <input
+                  id="scope"
+                  value={scopeText}
+                  onChange={(event) => setScopeText(event.target.value)}
+                  placeholder="AI 编程"
+                />
+                <button className="btn-primary" aria-label="添加热点范围">
+                  <Plus size={18} />
+                </button>
+              </div>
+            </form>
+            {renderScopeChips(scopes)}
+          </section>
+
+          <section className="surface action-surface">
+            <SectionHeader eyebrow="Cadence" title="轮询与扫描" description="自动扫描可以安静运行，手动扫描用于立刻确认变化。">
+              <SlidersHorizontal size={20} />
+            </SectionHeader>
+
+            <div className="scan-actions">
+              <button className="btn-primary" onClick={() => runScan("keywords")} disabled={loading}>
+                {loading ? <Loader2 className="spin" size={17} /> : <RefreshCw size={17} />}
+                扫描监控词
+              </button>
+              <button className="btn-primary" onClick={() => runScan("scopes")} disabled={loading}>
+                {loading ? <Loader2 className="spin" size={17} /> : <Radar size={17} />}
+                聚合热点
+              </button>
+            </div>
+
+            <div className="polling-panel" aria-label="定时轮询设置">
+              <div className="polling-toggle">
+                <span>
+                  <strong>定时轮询</strong>
+                  <small>{pollingEnabled ? "后台会按周期自动扫描" : "只保留手动扫描"}</small>
+                </span>
+                <button
+                  type="button"
+                  className={cn("toggle", pollingEnabled && "on")}
+                  onClick={() => setPollingEnabled((value) => !value)}
+                  aria-pressed={pollingEnabled}
+                >
+                  {pollingEnabled ? "开" : "关"}
+                </button>
+              </div>
+              <div className="polling-grid">
+                <label>
+                  监控词分钟
+                  <input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    value={keywordMinutes}
+                    onChange={(event) => setKeywordMinutes(Number(event.target.value))}
+                  />
+                </label>
+                <label>
+                  热点分钟
+                  <input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    value={scopeMinutes}
+                    onChange={(event) => setScopeMinutes(Number(event.target.value))}
+                  />
+                </label>
+              </div>
+              <button className="btn-primary save-polling" type="button" onClick={savePolling} disabled={pollingSaving}>
+                {pollingSaving ? <Loader2 className="spin" size={17} /> : <SlidersHorizontal size={17} />}
+                保存节奏
+              </button>
+            </div>
+
+            <div className="quiet-note">
+              <Sparkles size={18} />
+              <p>低质量候选不会进入主列表，但仍会留在扫描诊断和日志中，方便你判断来源是否需要调整。</p>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section
+        className="workspace-section last-section"
+        ref={(node) => {
+          sectionRefs.current.timeline = node;
+        }}
+      >
+        <div className="timeline-grid">
+          <section className="surface event-surface">
+            <SectionHeader eyebrow="Timeline" title="事件时间线" description="命中、热点、警告和扫描状态按时间保留。">
+              <Activity size={20} />
+            </SectionHeader>
+            <div className="events">
+              {events.length === 0 && <EmptyState>还没有事件。扫描后这里会记录命中、热点、警告和扫描状态。</EmptyState>}
+              {events.slice(0, 18).map((event) => (
+                <article key={event.id} className={cn("event-item", event.type)}>
+                  <span>{dateTime(event.createdAt)}</span>
+                  <strong>{event.title}</strong>
+                  <p>{event.message}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+
+          <aside className="side-stack">
+            <section className="surface hotspot-surface">
+              <SectionHeader eyebrow="Radar" title="热点雷达" description="范围扫描聚合出的趋势会汇总在这里。">
+                <Radar size={20} />
+              </SectionHeader>
+              <div className="hotspots">
+                {hotspots.length === 0 && <EmptyState>还没有聚合热点。</EmptyState>}
+                {hotspots.map((hotspot) => (
+                  <article key={hotspot.id} className="hotspot aurora-card">
+                    <ScoreOrb value={hotspot.score} />
+                    <div>
+                      <strong>{hotspot.title}</strong>
+                      <p>{hotspot.summary}</p>
+                      <small>
+                        {hotspot.scope} · {hotspot.sources.length} 个来源
+                      </small>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+
+            <section className="surface diagnostic-surface">
+              <SectionHeader eyebrow="Diagnostics" title="扫描诊断" description="用来判断来源抓取、AI 评估和过滤是否正常。">
+                <Telescope size={20} />
+              </SectionHeader>
+              <div className="diagnostics">
+                {diagnostics.length === 0 && <EmptyState>还没有诊断记录。手动扫描后这里会显示来源抓取和过滤情况。</EmptyState>}
+                {diagnostics.slice(0, 5).map((diagnostic) => (
+                  <article key={diagnostic.id} className="diagnostic">
+                    <div className="diagnostic-head">
+                      <strong>{diagnostic.query}</strong>
+                      <span>{dateTime(diagnostic.finishedAt)}</span>
+                    </div>
+                    <div className="diagnostic-metrics">
+                      <span>候选 {diagnostic.candidateCount}</span>
+                      <span>评估 {diagnostic.evaluatedCount}</span>
+                      <span>保存 {diagnostic.savedHits}</span>
+                    </div>
+                    <div className="source-mini">
+                      {diagnostic.sources.slice(0, 8).map((source) => (
+                        <span
+                          className={source.status === "failed" ? "source-failed" : source.returnedCount > 0 ? "source-ok" : ""}
+                          key={`${diagnostic.id}-${source.source}`}
+                        >
+                          {source.source}: {source.returnedCount}
+                        </span>
+                      ))}
+                    </div>
+                    {diagnostic.filtered.length > 0 && (
+                      <p className="filter-summary">
+                        {diagnostic.filtered.slice(0, 3).map((item) => `${item.reason} x ${item.count}`).join(" / ")}
+                      </p>
+                    )}
+                    {diagnostic.warnings.length > 0 && <p className="filter-summary warn-text">{diagnostic.warnings[0]}</p>}
+                  </article>
+                ))}
+              </div>
+            </section>
+          </aside>
+        </div>
+      </section>
     </main>
   );
 }
