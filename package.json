@@ -14,14 +14,17 @@
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
+    "clsx": "^2.1.1",
     "concurrently": "latest",
     "dotenv": "latest",
     "express": "latest",
     "fast-xml-parser": "latest",
     "lucide-react": "latest",
+    "motion": "^12.40.0",
     "react": "latest",
     "react-dom": "latest",
     "rss-parser": "latest",
+    "tailwind-merge": "^3.6.0",
     "tsx": "latest",
     "vite": "latest",
     "zod": "latest"
