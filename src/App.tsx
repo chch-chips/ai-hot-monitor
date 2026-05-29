@@ -332,7 +332,7 @@ export function App() {
                 onChange={(event) => setKeywordText(event.target.value)}
                 placeholder="OpenAI 模型更新"
               />
-              <button aria-label="添加监控词">
+              <button className="btn-primary" aria-label="添加监控词">
                 <Plus size={18} />
               </button>
             </div>
@@ -348,7 +348,7 @@ export function App() {
                 onChange={(event) => setScopeText(event.target.value)}
                 placeholder="AI 编程"
               />
-              <button aria-label="添加热点范围">
+              <button className="btn-primary" aria-label="添加热点范围">
                 <Plus size={18} />
               </button>
             </div>
@@ -362,11 +362,11 @@ export function App() {
           </SectionHeader>
 
           <div className="scan-actions">
-            <button onClick={() => runScan("keywords")} disabled={loading}>
+            <button className="btn-primary" onClick={() => runScan("keywords")} disabled={loading}>
               {loading ? <Loader2 className="spin" size={17} /> : <RefreshCw size={17} />}
               扫描监控词
             </button>
-            <button onClick={() => runScan("scopes")} disabled={loading}>
+            <button className="btn-primary" onClick={() => runScan("scopes")} disabled={loading}>
               {loading ? <Loader2 className="spin" size={17} /> : <Radar size={17} />}
               聚合热点
             </button>
@@ -409,7 +409,7 @@ export function App() {
                 />
               </label>
             </div>
-            <button className="save-polling" type="button" onClick={savePolling} disabled={pollingSaving}>
+            <button className="btn-primary save-polling" type="button" onClick={savePolling} disabled={pollingSaving}>
               {pollingSaving ? <Loader2 className="spin" size={17} /> : <SlidersHorizontal size={17} />}
               保存节奏
             </button>
@@ -517,7 +517,7 @@ export function App() {
                   </div>
                 </>
               ) : null}
-              <a href={selectedHit.candidate.url} target="_blank" rel="noreferrer" className="source-link">
+              <a href={selectedHit.candidate.url} target="_blank" rel="noreferrer" className="source-link btn-primary">
                 打开来源 <ExternalLink size={16} />
               </a>
             </article>
@@ -619,8 +619,13 @@ export function App() {
 
       <section className="hero-shell" aria-label="系统状态">
         <div className="hero-copy">
-          <p className="eyebrow">AI Hot Monitor</p>
-          <h1>热点信号监控室</h1>
+          <p className="hero-eyebrow">
+            <span className="inline-block w-1.5 h-1.5 rounded-full bg-accent animate-pulse" aria-hidden="true" />
+            AI Hot Monitor
+          </p>
+          <h1 className="hero-title">
+            热点<em>信号</em>监控室
+          </h1>
           <p className="hero-subtitle">每天打开，只看值得行动的 AI 新鲜信号。</p>
         </div>
         <div className="status-dock">
@@ -689,7 +694,7 @@ export function App() {
               />
             </label>
           </div>
-          <button className="save-polling" type="button" onClick={savePolling} disabled={pollingSaving}>
+          <button className="btn-primary save-polling" type="button" onClick={savePolling} disabled={pollingSaving}>
             {pollingSaving ? <Loader2 className="spin" size={17} /> : <SlidersHorizontal size={17} />}
             保存
           </button>
