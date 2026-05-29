@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+coverage/
+
+# Runtime data and logs
+data/
+logs/
+*.log
+server.out.log
+server.err.log
+dev.out.log
+dev.err.log
+vite.out.log
+vite.err.log
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
