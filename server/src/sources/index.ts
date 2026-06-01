@@ -15,6 +15,16 @@ type SourceAdapterResult = {
 
 type SourceAdapter = (query: string) => Promise<CandidateItem[] | SourceAdapterResult>;
 
+function describeError(error: unknown) {
+  if (!(error instanceof Error)) return String(error);
+  const cause = error.cause instanceof Error ? `; cause: ${error.cause.message}` : "";
+  return `${error.message}${cause}`;
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function summarizeCandidate(candidate: CandidateItem) {
   return {
     id: candidate.id,
@@ -167,13 +177,18 @@ async function withTimeout<T>(label: string, run: (signal: AbortSignal) => Promi
 }
 
 async function fetchJson<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
-  const response = await withTimeout(`GET ${url}`, (signal) => fetch(url, {
-    signal,
-    headers: {
-      "User-Agent": "AI-Hot-Monitor/0.1",
-      ...headers
-    }
-  }));
+  let response: Response;
+  try {
+    response = await withTimeout(`GET ${url}`, (signal) => fetch(url, {
+      signal,
+      headers: {
+        "User-Agent": "AI-Hot-Monitor/0.1",
+        ...headers
+      }
+    }));
+  } catch (error) {
+    throw new Error(`GET ${url} failed: ${describeError(error)}`);
+  }
   if (!response.ok) {
     throw new Error(`${response.status} ${response.statusText}`);
   }
@@ -181,16 +196,37 @@ async function fetchJson<T>(url: string, headers: Record<string, string> = {}): 
 }
 
 async function fetchText(url: string): Promise<string> {
-  const response = await withTimeout(`GET ${url}`, (signal) => fetch(url, {
-    signal,
-    headers: {
-      "User-Agent": "AI-Hot-Monitor/0.1"
-    }
-  }));
+  let response: Response;
+  try {
+    response = await withTimeout(`GET ${url}`, (signal) => fetch(url, {
+      signal,
+      headers: {
+        "User-Agent": "AI-Hot-Monitor/0.1"
+      }
+    }));
+  } catch (error) {
+    throw new Error(`GET ${url} failed: ${describeError(error)}`);
+  }
   if (!response.ok) {
     throw new Error(`${response.status} ${response.statusText}`);
   }
   return response.text();
+}
+
+async function fetchJsonWithRetry<T>(url: string, headers: Record<string, string> = {}, attempts = 2): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await fetchJson<T>(url, headers);
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts) {
+        logger.warn("sources", `Retrying GET ${url}`, { attempt, error: describeError(error) });
+        await sleep(550 * attempt);
+      }
+    }
+  }
+  throw new Error(`GET ${url} failed after ${attempts} attempts: ${describeError(lastError)}`);
 }
 
 async function postJson<T>(url: string, body: unknown, headers: Record<string, string>): Promise<T> {
@@ -270,7 +306,7 @@ function firecrawlDataItems(data: FirecrawlSearchResult["data"]) {
   return [...(data?.web ?? []), ...(data?.news ?? [])];
 }
 
-async function firecrawlScrapeUrl(url: string, source: string, scanHint: string) {
+async function firecrawlScrapeUrl(url: string, source: string, scanHint: string, waitForMs = 3000) {
   if (!config.firecrawlApiKey) {
     logger.info("sources", `${source} skipped because FIRECRAWL_API_KEY is missing`, { url, scanHint });
     return {
@@ -286,7 +322,7 @@ async function firecrawlScrapeUrl(url: string, source: string, scanHint: string)
     {
       url,
       formats: ["markdown", "html", "links"],
-      waitFor: 3000
+      waitFor: waitForMs
     },
     {
       Authorization: `Bearer ${config.firecrawlApiKey}`
@@ -318,15 +354,71 @@ function isLikelyResultLink(source: string, url: string) {
   try {
     const parsed = new URL(url);
     const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname.toLowerCase();
     if (/\.(png|jpg|jpeg|gif|svg|webp|ico|css|js)$/i.test(parsed.pathname)) return false;
     if (source.includes("Google News")) return host.includes("news.google.") || host.includes("google.") || !host.includes("accounts.google.");
     if (source.includes("Bing News")) return !host.includes("go.microsoft.com") && !host.includes("account.microsoft.com");
-    if (source.includes("Baidu")) return host.includes("baidu.com") || host.includes("baijiahao.baidu.com");
+    if (source.includes("Baidu")) {
+      if (host === "cache.baidu.com") return false;
+      if (host === "www.baidu.com" && (path === "/" || path === "/s")) return false;
+      return host.includes("baidu.com") || host.includes("baijiahao.baidu.com");
+    }
+    if (source.includes("Sogou")) {
+      if (host.includes("account.sogou.com") || host.includes("pic.sogou.com")) return false;
+      if (host === "www.sogou.com" && (path === "/web" || path === "/sogou")) return false;
+      return true;
+    }
     if (source.includes("CSDN")) return host.includes("csdn.net");
     return true;
   } catch {
     return false;
   }
+}
+
+function isNoisySearchResult(input: { source: string; title: string; url: string; context?: string }) {
+  let parsed: URL;
+  try {
+    parsed = new URL(input.url);
+  } catch {
+    return true;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname.toLowerCase();
+  const title = normalizeSearchText(input.title).replace(/\*/g, "").trim();
+  const context = normalizeSearchText(input.context ?? "");
+  const genericTitles = new Set([
+    "top stories",
+    "most fresh",
+    "sports",
+    "u.s.",
+    "world",
+    "entertainment",
+    "science",
+    "technology",
+    "创作中心"
+  ]);
+
+  if (genericTitles.has(title)) return true;
+
+  if (input.source.includes("Bing News")) {
+    if (title.includes("we didn't find any results")) return true;
+    if (host === "www.bing.com" && (path === "/news" || path.startsWith("/news/search"))) return true;
+  }
+
+  if (input.source.includes("Baidu")) {
+    if (title.includes("百度快照") || title.includes("百度首页") || title.includes("去网页搜")) return true;
+    if (host === "cache.baidu.com") return true;
+    if (host === "www.baidu.com" && (path === "/" || path === "/s")) return true;
+    if (context.includes("百度快照") && host === "www.baidu.com") return true;
+  }
+
+  if (input.source.includes("Sogou")) {
+    if (title.includes("搜狗搜索") || title.includes("搜狗首页")) return true;
+    if (host === "www.sogou.com" && (path === "/web" || path === "/sogou")) return true;
+  }
+
+  return false;
 }
 
 function parseRelativeDate(text: string) {
@@ -356,11 +448,37 @@ function stripTags(text: string) {
     .trim();
 }
 
+const weakSearchTerms = new Set(["ai", "llm", "news", "latest", "update"]);
+
+function normalizeSearchText(text: string) {
+  return stripTags(text).toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function searchTerms(query: string) {
+  const compact = query.toLowerCase().replace(/\s+/g, "");
+  const terms = query
+    .toLowerCase()
+    .split(/[\s,，。；;:：\\|"'`()[\]{}<>]+/)
+    .map((term) => term.trim())
+    .filter((term) => term.length >= 2 && !weakSearchTerms.has(term));
+  if (compact.length >= 2 && !weakSearchTerms.has(compact)) terms.unshift(compact);
+  return Array.from(new Set(terms));
+}
+
+function isQueryRelevantResult(query: string, title?: string, excerpt?: string) {
+  const terms = searchTerms(query);
+  if (terms.length === 0) return true;
+  const text = normalizeSearchText(`${title ?? ""} ${excerpt ?? ""}`);
+  const compactText = text.replace(/\s+/g, "");
+  return terms.some((term) => text.includes(term) || compactText.includes(term));
+}
+
 function addCandidateIfUseful(input: {
   candidates: CandidateItem[];
   seen: Set<string>;
   source: string;
   sourceType: CandidateSourceType;
+  query: string;
   baseUrl: string;
   title?: string;
   href?: string;
@@ -370,6 +488,8 @@ function addCandidateIfUseful(input: {
   const url = input.href ? resolveResultUrl(input.baseUrl, input.href) : "";
   if (!title || title.length < 4 || !url || input.seen.has(url) || !isLikelyResultLink(input.source, url)) return;
   if (/^(more|更多|images|videos|settings|sign in|登录|百度一下|网页|资讯|图片)$/i.test(title)) return;
+  if (isNoisySearchResult({ source: input.source, title, url, context: input.context })) return;
+  if (!isQueryRelevantResult(input.query, title, input.context)) return;
   input.seen.add(url);
   input.candidates.push(
     makeCandidate({
@@ -388,6 +508,7 @@ function extractMarkdownSearchResults(input: {
   baseUrl: string;
   source: string;
   sourceType: CandidateSourceType;
+  query: string;
   limit: number;
 }) {
   const lines = input.markdown.split(/\r?\n/);
@@ -406,6 +527,7 @@ function extractMarkdownSearchResults(input: {
         seen,
         source: input.source,
         sourceType: input.sourceType,
+        query: input.query,
         baseUrl: input.baseUrl,
         title: match[1],
         href: match[2],
@@ -421,6 +543,7 @@ function extractHtmlSearchResults(input: {
   baseUrl: string;
   source: string;
   sourceType: CandidateSourceType;
+  query: string;
   limit: number;
   initialSeen?: Set<string>;
 }) {
@@ -435,6 +558,7 @@ function extractHtmlSearchResults(input: {
       seen,
       source: input.source,
       sourceType: input.sourceType,
+      query: input.query,
       baseUrl: input.baseUrl,
       title: match[2],
       href: match[1],
@@ -449,6 +573,7 @@ function extractLinkFormatResults(input: {
   baseUrl: string;
   source: string;
   sourceType: CandidateSourceType;
+  query: string;
   limit: number;
   initialSeen?: Set<string>;
 }) {
@@ -463,6 +588,7 @@ function extractLinkFormatResults(input: {
       seen,
       source: input.source,
       sourceType: input.sourceType,
+      query: input.query,
       baseUrl: input.baseUrl,
       title,
       href,
@@ -474,7 +600,7 @@ function extractLinkFormatResults(input: {
 
 const hackerNews: SourceAdapter = async (query) => {
   const url = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(query)}&tags=story&hitsPerPage=12`;
-  const data = await fetchJson<{
+  const data = await fetchJsonWithRetry<{
     hits: Array<{
       title?: string;
       url?: string;
@@ -626,9 +752,10 @@ function searchUrlAdapters(query: string) {
       sourceType: "unknown" as const
     },
     {
-      name: "CSDN Search via Firecrawl",
-      url: `https://so.csdn.net/so/search?q=${encoded}&t=blog`,
-      sourceType: "community" as const
+      name: "Sogou Search via Firecrawl",
+      url: `https://www.sogou.com/web?query=${encoded}`,
+      sourceType: "unknown" as const,
+      waitForMs: 1000
     }
   ];
 }
@@ -642,6 +769,22 @@ function firecrawlSearchAdapters(query: string) {
     {
       name: "Firecrawl Web Search",
       run: firecrawlSearchAdapter("Firecrawl Web Search", (value) => `${value} AI news latest update`, "unknown")
+    },
+    {
+      name: "CSDN Site Search",
+      run: firecrawlSearchAdapter("CSDN Site Search", (value) => `site:csdn.net ${value}`, "community")
+    },
+    {
+      name: "Juejin Site Search",
+      run: firecrawlSearchAdapter("Juejin Site Search", (value) => `site:juejin.cn ${value}`, "community")
+    },
+    {
+      name: "InfoQ CN Site Search",
+      run: firecrawlSearchAdapter("InfoQ CN Site Search", (value) => `site:infoq.cn ${value}`, "community")
+    },
+    {
+      name: "InfoQ Global Site Search",
+      run: firecrawlSearchAdapter("InfoQ Global Site Search", (value) => `site:infoq.com ${value}`, "community")
     }
   ];
 
@@ -691,16 +834,41 @@ function firecrawlSearchAdapters(query: string) {
   return adaptersToUse;
 }
 
-function firecrawlSearchPageAdapter(name: string, url: string, sourceType: CandidateSourceType): SourceAdapter {
+function firecrawlSearchPageAdapter(
+  name: string,
+  url: string,
+  sourceType: CandidateSourceType,
+  options: { waitForMs?: number } = {}
+): SourceAdapter {
   return async (query) => {
     if (!config.firecrawlApiKey) return firecrawlMissingResult(name, query);
-    const scraped = await firecrawlScrapeUrl(url, name, query);
+    let scraped: Awaited<ReturnType<typeof firecrawlScrapeUrl>>;
+    try {
+      scraped = await firecrawlScrapeUrl(url, name, query, options.waitForMs);
+    } catch (error) {
+      if (name.includes("Sogou")) {
+        const detail = describeError(error);
+        logger.warn("sources", `${name} unstable during Firecrawl scrape`, { query, url, error: detail });
+        return {
+          candidates: [],
+          report: {
+            status: "failed",
+            request: url,
+            fetchedCount: 0,
+            returnedCount: 0,
+            error: `Sogou source unstable: ${detail}`
+          }
+        };
+      }
+      throw error;
+    }
     const seen = new Set<string>();
     const markdownCandidates = extractMarkdownSearchResults({
       markdown: scraped.markdown,
       baseUrl: url,
       source: name,
       sourceType,
+      query,
       limit: config.firecrawlSearchLimit
     });
     for (const candidate of markdownCandidates) seen.add(normalizeUrl(candidate.url));
@@ -709,6 +877,7 @@ function firecrawlSearchPageAdapter(name: string, url: string, sourceType: Candi
       baseUrl: url,
       source: name,
       sourceType,
+      query,
       limit: Math.max(0, config.firecrawlSearchLimit - markdownCandidates.length),
       initialSeen: seen
     });
@@ -718,6 +887,7 @@ function firecrawlSearchPageAdapter(name: string, url: string, sourceType: Candi
       baseUrl: url,
       source: name,
       sourceType,
+      query,
       limit: Math.max(0, config.firecrawlSearchLimit - markdownCandidates.length - linkCandidates.length),
       initialSeen: seen
     });
@@ -764,7 +934,14 @@ function firecrawlSearchAdapter(name: string, buildQuery: (query: string) => str
     if (result.success === false) {
       throw new Error(result.error ?? `${name} Firecrawl search failed`);
     }
-    const items = firecrawlDataItems(result.data).slice(0, config.firecrawlSearchLimit);
+    const rawItems = firecrawlDataItems(result.data).slice(0, config.firecrawlSearchLimit);
+    const items = rawItems.filter((item) =>
+      isQueryRelevantResult(
+        query,
+        item.title ?? item.metadata?.title,
+        item.description ?? item.metadata?.description ?? item.markdown ?? item.content
+      )
+    );
     const candidates = items
       .filter((item) => item.url && (item.title || item.metadata?.title))
       .map((item) =>
@@ -780,7 +957,8 @@ function firecrawlSearchAdapter(name: string, buildQuery: (query: string) => str
     logger.info("sources", `${name} returned ${candidates.length} candidates from Firecrawl search`, {
       query,
       searchQuery,
-      rawCount: items.length,
+      rawCount: rawItems.length,
+      relevantCount: items.length,
       candidates: candidates.map(summarizeCandidate)
     });
     return {
@@ -788,7 +966,7 @@ function firecrawlSearchAdapter(name: string, buildQuery: (query: string) => str
       report: {
         status: "ok",
         searchQuery,
-        fetchedCount: items.length,
+        fetchedCount: rawItems.length,
         returnedCount: candidates.length
       }
     };
@@ -801,6 +979,9 @@ function sourcePriority(source: string) {
   if (source.includes("Bing News")) return 78;
   if (source.includes("Baidu")) return 70;
   if (source.includes("Hacker News")) return 68;
+  if (source.includes("Sogou")) return 66;
+  if (source.includes("InfoQ")) return 64;
+  if (source.includes("Juejin")) return 62;
   if (source.includes("CSDN")) return 58;
   if (source.includes("GitHub")) return 55;
   if (source.includes("arXiv")) return 50;
@@ -831,6 +1012,94 @@ function sortCandidates(query: string, candidates: CandidateItem[]) {
   return [...candidates].sort((left, right) => candidateSortScore(query, right) - candidateSortScore(query, left));
 }
 
+function candidateKey(candidate: CandidateItem) {
+  return normalizeUrl(candidate.url);
+}
+
+function countCandidatesBySource(candidates: CandidateItem[]) {
+  const counts = new Map<string, number>();
+  for (const candidate of candidates) {
+    counts.set(candidate.source, (counts.get(candidate.source) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function selectBalancedEvaluationCandidates(query: string, sorted: CandidateItem[]) {
+  const evaluationLimit = Math.min(config.maxAiEvaluationsPerQuery, sorted.length);
+  const minPerSource = 2;
+  const maxPerSource = 6;
+  const grouped = new Map<string, CandidateItem[]>();
+  for (const candidate of sorted) {
+    const group = grouped.get(candidate.source) ?? [];
+    group.push(candidate);
+    grouped.set(candidate.source, group);
+  }
+
+  const sourceOrder = Array.from(grouped.entries())
+    .map(([source, candidates]) => ({ source, score: candidateSortScore(query, candidates[0]) }))
+    .sort((left, right) => right.score - left.score)
+    .map((item) => item.source);
+
+  const selected: CandidateItem[] = [];
+  const selectedKeys = new Set<string>();
+  const perSourceCount = new Map<string, number>();
+
+  const addCandidate = (candidate: CandidateItem) => {
+    if (selected.length >= evaluationLimit) return false;
+    const key = candidateKey(candidate);
+    if (selectedKeys.has(key)) return false;
+    selected.push(candidate);
+    selectedKeys.add(key);
+    perSourceCount.set(candidate.source, (perSourceCount.get(candidate.source) ?? 0) + 1);
+    return true;
+  };
+
+  for (let round = 0; round < minPerSource && selected.length < evaluationLimit; round += 1) {
+    for (const source of sourceOrder) {
+      const candidate = grouped.get(source)?.[round];
+      if (candidate) addCandidate(candidate);
+      if (selected.length >= evaluationLimit) break;
+    }
+  }
+
+  for (const candidate of sorted) {
+    if (selected.length >= evaluationLimit) break;
+    if ((perSourceCount.get(candidate.source) ?? 0) >= maxPerSource) continue;
+    addCandidate(candidate);
+  }
+
+  for (const candidate of sorted) {
+    if (selected.length >= evaluationLimit) break;
+    addCandidate(candidate);
+  }
+
+  return selected;
+}
+
+function orderCandidatesForEvaluation(query: string, sorted: CandidateItem[]) {
+  const balanced = selectBalancedEvaluationCandidates(query, sorted);
+  const balancedKeys = new Set(balanced.map(candidateKey));
+  return [...balanced, ...sorted.filter((candidate) => !balancedKeys.has(candidateKey(candidate)))];
+}
+
+function applyCandidateFlowStats(
+  reports: SourceFetchReport[],
+  evaluatedCandidates: CandidateItem[],
+  skippedByEvaluationLimit: CandidateItem[],
+  skippedByCandidateLimit: CandidateItem[]
+) {
+  const evaluatedCounts = countCandidatesBySource(evaluatedCandidates);
+  const evaluationSkipCounts = countCandidatesBySource(skippedByEvaluationLimit);
+  const candidateSkipCounts = countCandidatesBySource(skippedByCandidateLimit);
+  return reports.map((report) => ({
+    ...report,
+    selectedForEvaluationCount: evaluatedCounts.get(report.source) ?? 0,
+    skippedByEvaluationLimit: evaluationSkipCounts.get(report.source) ?? 0,
+    skippedByCandidateLimit: candidateSkipCounts.get(report.source) ?? 0,
+    savedCount: report.savedCount ?? 0
+  }));
+}
+
 const adapters: Array<{ name: string; run: SourceAdapter }> = [
   { name: "Hacker News", run: hackerNews },
   { name: "GitHub Search", run: githubSearch },
@@ -842,7 +1111,7 @@ export async function collectCandidates(query: string, scanId?: string) {
   logger.info("sources", `Collecting candidates for "${query}"`, { scanId, query });
   const firecrawlAdapters = searchUrlAdapters(query).map((item) => ({
     name: item.name,
-    run: firecrawlSearchPageAdapter(item.name, item.url, item.sourceType)
+    run: firecrawlSearchPageAdapter(item.name, item.url, item.sourceType, { waitForMs: item.waitForMs })
   }));
   const activeAdapters = [...adapters, ...firecrawlAdapters, ...firecrawlSearchAdapters(query)];
   const settled = await Promise.allSettled(activeAdapters.map((adapter) => adapter.run(query)));
@@ -922,8 +1191,12 @@ export async function collectCandidates(query: string, scanId?: string) {
   });
 
   const sorted = sortCandidates(query, candidates);
-  const selected = sorted.slice(0, config.maxCandidatesPerQuery);
-  const overflow = sorted.slice(config.maxCandidatesPerQuery);
+  const ordered = orderCandidatesForEvaluation(query, sorted);
+  const selected = ordered.slice(0, config.maxCandidatesPerQuery);
+  const evaluatedCandidates = selected.slice(0, config.maxAiEvaluationsPerQuery);
+  const skippedByEvaluationLimit = selected.slice(config.maxAiEvaluationsPerQuery);
+  const overflow = ordered.slice(config.maxCandidatesPerQuery);
+  const reportsWithFlowStats = applyCandidateFlowStats(sourceReports, evaluatedCandidates, skippedByEvaluationLimit, overflow);
   if (overflow.length) {
     logger.info("sources", "Candidate overflow skipped after source merge", {
       scanId,
@@ -935,7 +1208,7 @@ export async function collectCandidates(query: string, scanId?: string) {
   logger.info("sources", "Candidates sorted for AI evaluation", {
     scanId,
     query,
-    topCandidates: selected.slice(0, config.maxAiEvaluationsPerQuery).map((candidate) => ({
+    topCandidates: evaluatedCandidates.map((candidate) => ({
       ...summarizeCandidate(candidate),
       sortScore: candidateSortScore(query, candidate)
     }))
@@ -946,12 +1219,19 @@ export async function collectCandidates(query: string, scanId?: string) {
     uniqueCount: candidates.length,
     returnedCount: selected.length,
     warnings,
+    sourceFlow: reportsWithFlowStats.map((report) => ({
+      source: report.source,
+      returned: report.returnedCount,
+      selectedForEvaluation: report.selectedForEvaluationCount,
+      skippedByEvaluationLimit: report.skippedByEvaluationLimit,
+      skippedByCandidateLimit: report.skippedByCandidateLimit
+    })),
     candidates: selected.map(summarizeCandidate)
   });
 
   return {
     candidates: selected,
     warnings,
-    sourceReports
+    sourceReports: reportsWithFlowStats
   };
 }

@@ -75,7 +75,7 @@ export function candidateQualityBlockReason(candidate: CandidateItem) {
     }
   }
 
-  if (candidate.sourceType === "community") {
+  if (candidate.source === "Hacker News") {
     const points = candidate.metrics?.hnPoints ?? 0;
     const comments = candidate.metrics?.hnComments ?? 0;
     if (points < config.minHnPoints && comments < config.minHnComments) {

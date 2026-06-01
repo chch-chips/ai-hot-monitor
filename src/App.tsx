@@ -1,16 +1,21 @@
 import {
   Activity,
+  ArrowDownUp,
   Bell,
   BellRing,
+  ChevronLeft,
+  ChevronRight,
   CircleAlert,
   Clock3,
   ExternalLink,
+  Filter,
   Flame,
   Gauge,
   Loader2,
   Plus,
   Radar,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -26,12 +31,74 @@ import { cn } from "./lib/utils";
 import type { Health, Hit, Hotspot, Keyword, MonitorEvent, ScanDiagnostic, Scope } from "./types";
 
 type NoticeState = NotificationPermission | "unsupported";
-type SectionId = "hotspots" | "monitoring" | "timeline";
+type SectionId = "hotspots" | "monitoring" | "timeline" | "diagnostics";
+type HitSortMode = "smart" | "discovered" | "published" | "hotness" | "confidence" | "official";
+type TimeRange = "all" | "24h" | "3d" | "7d" | "30d";
+type HitFilters = {
+  timeRange: TimeRange;
+  monitor: string;
+  sourceType: string;
+  source: string;
+  minHotness: string;
+  minConfidence: string;
+};
+
+const HITS_PER_PAGE = 5;
+
+const defaultHitFilters: HitFilters = {
+  timeRange: "all",
+  monitor: "all",
+  sourceType: "all",
+  source: "all",
+  minHotness: "all",
+  minConfidence: "all"
+};
+
+const sortOptions: Array<{ value: HitSortMode; label: string; icon: typeof Flame }> = [
+  { value: "discovered", label: "最新发现", icon: Clock3 },
+  { value: "published", label: "最新发布", icon: Clock3 },
+  { value: "hotness", label: "重要程度", icon: Flame },
+  { value: "confidence", label: "相关性", icon: Gauge },
+  { value: "smart", label: "热度综合", icon: ArrowDownUp },
+  { value: "official", label: "官方优先", icon: ShieldCheck }
+];
+
+const timeRangeOptions: Array<{ value: TimeRange; label: string }> = [
+  { value: "all", label: "全部时间" },
+  { value: "24h", label: "24 小时" },
+  { value: "3d", label: "3 天" },
+  { value: "7d", label: "7 天" },
+  { value: "30d", label: "30 天" }
+];
+
+const hotnessOptions = [
+  { value: "all", label: "全部热度" },
+  { value: "60", label: "60+" },
+  { value: "75", label: "75+" },
+  { value: "90", label: "90+" }
+];
+
+const confidenceOptions = [
+  { value: "all", label: "全部可信度" },
+  { value: "0.7", label: "70%+" },
+  { value: "0.8", label: "80%+" },
+  { value: "0.9", label: "90%+" }
+];
+
+const sourceTypeLabels: Record<string, string> = {
+  official: "官方",
+  community: "社区",
+  code: "代码",
+  paper: "论文",
+  model: "模型",
+  unknown: "未知"
+};
 
 const sections: Array<{ id: SectionId; label: string; hint: string; icon: typeof Flame }> = [
   { id: "hotspots", label: "Hotspots", hint: "热点新闻", icon: Flame },
   { id: "monitoring", label: "Monitoring", hint: "监控词", icon: Search },
-  { id: "timeline", label: "Timeline", hint: "事件时间线", icon: Clock3 }
+  { id: "timeline", label: "Timeline", hint: "事件时间线", icon: Clock3 },
+  { id: "diagnostics", label: "Diagnostics", hint: "扫描诊断", icon: Telescope }
 ];
 
 const dateTime = (value?: string) => (value ? new Date(value).toLocaleString("zh-CN") : "尚未扫描");
@@ -51,6 +118,87 @@ function scoreTone(score: number) {
   if (score >= 80) return "hot";
   if (score >= 60) return "warm";
   return "cool";
+}
+
+function dateValue(value?: string) {
+  if (!value) return 0;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? 0 : time;
+}
+
+function hitTime(hit: Hit) {
+  return dateValue(hit.candidate.publishedAt) || dateValue(hit.createdAt);
+}
+
+function sourceRank(sourceType?: string) {
+  const ranks: Record<string, number> = {
+    official: 100,
+    model: 86,
+    paper: 74,
+    code: 68,
+    community: 58,
+    unknown: 30
+  };
+  return ranks[sourceType ?? "unknown"] ?? 30;
+}
+
+function metricHeat(hit: Hit) {
+  const metrics = hit.candidate.metrics;
+  if (!metrics) return 0;
+  return (
+    Math.min(metrics.stars ?? 0, 5000) / 50 +
+    Math.min(metrics.forks ?? 0, 1200) / 40 +
+    Math.min(metrics.hnPoints ?? 0, 800) / 8 +
+    Math.min(metrics.hnComments ?? 0, 400) / 6
+  );
+}
+
+function evidenceCount(hit: Hit) {
+  return (hit.candidate.sourceEvidence?.length ?? 0) + hit.evaluation.evidence.length;
+}
+
+function smartScore(hit: Hit) {
+  const now = Date.now();
+  const ageHours = Math.max(0, (now - hitTime(hit)) / 3_600_000);
+  const recency = Math.max(0, 100 - ageHours * 1.8);
+  const riskPenalty = hit.evaluation.riskFlags.length * 10;
+  return (
+    hit.evaluation.hotnessScore * 0.42 +
+    hit.evaluation.confidence * 100 * 0.26 +
+    sourceRank(hit.candidate.sourceType) * 0.14 +
+    recency * 0.12 +
+    Math.min(evidenceCount(hit), 6) * 3 +
+    metricHeat(hit) * 0.04 -
+    riskPenalty
+  );
+}
+
+function compareHits(mode: HitSortMode) {
+  return (a: Hit, b: Hit) => {
+    if (mode === "discovered") return dateValue(b.createdAt) - dateValue(a.createdAt);
+    if (mode === "published") return hitTime(b) - hitTime(a);
+    if (mode === "hotness") return b.evaluation.hotnessScore - a.evaluation.hotnessScore;
+    if (mode === "confidence") return b.evaluation.confidence - a.evaluation.confidence;
+    if (mode === "official") {
+      return (
+        sourceRank(b.candidate.sourceType) - sourceRank(a.candidate.sourceType) ||
+        b.evaluation.hotnessScore - a.evaluation.hotnessScore
+      );
+    }
+    return smartScore(b) - smartScore(a);
+  };
+}
+
+function matchesTimeRange(hit: Hit, range: TimeRange) {
+  if (range === "all") return true;
+  const hours: Record<Exclude<TimeRange, "all">, number> = {
+    "24h": 24,
+    "3d": 72,
+    "7d": 168,
+    "30d": 720
+  };
+  const timestamp = hitTime(hit);
+  return timestamp > 0 && Date.now() - timestamp <= hours[range] * 3_600_000;
 }
 
 function Spotlight() {
@@ -142,6 +290,10 @@ export function App() {
   const [diagnostics, setDiagnostics] = useState<ScanDiagnostic[]>([]);
   const [activeSection, setActiveSection] = useState<SectionId>("hotspots");
   const [selectedHitId, setSelectedHitId] = useState<string | null>(null);
+  const [hitSort, setHitSort] = useState<HitSortMode>("smart");
+  const [hitFilters, setHitFilters] = useState<HitFilters>(defaultHitFilters);
+  const [showHitFilters, setShowHitFilters] = useState(false);
+  const [hitPage, setHitPage] = useState(1);
   const [keywordText, setKeywordText] = useState("");
   const [scopeText, setScopeText] = useState("");
   const [showPolling, setShowPolling] = useState(false);
@@ -158,7 +310,8 @@ export function App() {
   const sectionRefs = useRef<Record<SectionId, HTMLElement | null>>({
     hotspots: null,
     monitoring: null,
-    timeline: null
+    timeline: null,
+    diagnostics: null
   });
 
   const { scrollY } = useScroll();
@@ -232,22 +385,156 @@ export function App() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  const monitorOptions = useMemo(() => {
+    const queryOptions = new Map<string, string>();
+    hits.forEach((hit) => {
+      if (!hit.keywordId && !hit.scopeId && hit.query.trim()) {
+        queryOptions.set(hit.query, hit.query);
+      }
+    });
+    return [
+      { value: "all", label: "全部监控" },
+      ...keywords.map((keyword) => ({ value: `keyword:${keyword.id}`, label: `监控词：${keyword.text}` })),
+      ...scopes.map((scope) => ({ value: `scope:${scope.id}`, label: `范围：${scope.text}` })),
+      ...Array.from(queryOptions.values()).map((query) => ({ value: `query:${query}`, label: `查询：${query}` }))
+    ];
+  }, [hits, keywords, scopes]);
+
+  const sourceTypeOptions = useMemo(() => {
+    const types = Array.from(new Set(hits.map((hit) => hit.candidate.sourceType).filter(Boolean))).sort();
+    return [
+      { value: "all", label: "全部类型" },
+      ...types.map((type) => ({ value: type, label: sourceTypeLabels[type] ?? type }))
+    ];
+  }, [hits]);
+
+  const sourceOptions = useMemo(() => {
+    const sources = Array.from(new Set(hits.map((hit) => hit.candidate.source).filter(Boolean))).sort((a, b) =>
+      a.localeCompare(b, "zh-CN")
+    );
+    return [{ value: "all", label: "全部来源" }, ...sources.map((source) => ({ value: source, label: source }))];
+  }, [hits]);
+
+  const visibleHits = useMemo(() => {
+    const minHotness = hitFilters.minHotness === "all" ? 0 : Number(hitFilters.minHotness);
+    const minConfidence = hitFilters.minConfidence === "all" ? 0 : Number(hitFilters.minConfidence);
+
+    return hits
+      .filter((hit) => {
+        if (!matchesTimeRange(hit, hitFilters.timeRange)) return false;
+        if (hitFilters.monitor.startsWith("keyword:") && hit.keywordId !== hitFilters.monitor.slice(8)) return false;
+        if (hitFilters.monitor.startsWith("scope:") && hit.scopeId !== hitFilters.monitor.slice(6)) return false;
+        if (hitFilters.monitor.startsWith("query:") && hit.query !== hitFilters.monitor.slice(6)) return false;
+        if (hitFilters.sourceType !== "all" && hit.candidate.sourceType !== hitFilters.sourceType) return false;
+        if (hitFilters.source !== "all" && hit.candidate.source !== hitFilters.source) return false;
+        if (hit.evaluation.hotnessScore < minHotness) return false;
+        if (hit.evaluation.confidence < minConfidence) return false;
+        return true;
+      })
+      .slice()
+      .sort(compareHits(hitSort));
+  }, [hitFilters, hitSort, hits]);
+
+  const hitPageCount = Math.max(1, Math.ceil(visibleHits.length / HITS_PER_PAGE));
+  const paginatedHits = useMemo(() => {
+    const start = (hitPage - 1) * HITS_PER_PAGE;
+    return visibleHits.slice(start, start + HITS_PER_PAGE);
+  }, [hitPage, visibleHits]);
+
+  useEffect(() => {
+    setHitPage(1);
+  }, [hitFilters, hitSort]);
+
+  useEffect(() => {
+    setHitPage((current) => Math.min(current, hitPageCount));
+  }, [hitPageCount]);
+
+  useEffect(() => {
+    if (!paginatedHits.length) {
+      setSelectedHitId(null);
+      return;
+    }
+    setSelectedHitId((current) =>
+      current && paginatedHits.some((hit) => hit.id === current) ? current : paginatedHits[0].id
+    );
+  }, [paginatedHits]);
+
   const selectedHit = useMemo(
-    () => hits.find((hit) => hit.id === selectedHitId) ?? hits[0],
-    [hits, selectedHitId]
+    () => paginatedHits.find((hit) => hit.id === selectedHitId) ?? paginatedHits[0],
+    [paginatedHits, selectedHitId]
   );
 
   const averageHeat = useMemo(() => {
-    if (!hits.length) return 0;
-    return Math.round(hits.reduce((sum, hit) => sum + hit.evaluation.hotnessScore, 0) / hits.length);
-  }, [hits]);
+    if (!visibleHits.length) return 0;
+    return Math.round(visibleHits.reduce((sum, hit) => sum + hit.evaluation.hotnessScore, 0) / visibleHits.length);
+  }, [visibleHits]);
 
   const trustedHits = useMemo(
-    () => hits.filter((hit) => hit.evaluation.confidence >= 0.82 && hit.evaluation.isLikelyAuthentic).length,
-    [hits]
+    () => visibleHits.filter((hit) => hit.evaluation.confidence >= 0.82 && hit.evaluation.isLikelyAuthentic).length,
+    [visibleHits]
   );
 
+  const activeFilterCount = Object.entries(hitFilters).filter(([, value]) => value !== "all").length;
+  const resetHitFilters = () => {
+    setHitFilters(defaultHitFilters);
+    setHitSort("smart");
+    setShowHitFilters(false);
+  };
+
   const latestDiagnostic = diagnostics[0];
+  const diagnosticGroups = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        scanId: string;
+        kind: ScanDiagnostic["kind"];
+        startedAt: string;
+        finishedAt: string;
+        candidateCount: number;
+        evaluatedCount: number;
+        savedHits: number;
+        warningCount: number;
+        failedSourceCount: number;
+        items: ScanDiagnostic[];
+      }
+    >();
+
+    for (const diagnostic of diagnostics) {
+      const group = groups.get(diagnostic.scanId);
+      const failedSourceCount = diagnostic.sources.filter((source) => source.status === "failed").length;
+      if (!group) {
+        groups.set(diagnostic.scanId, {
+          scanId: diagnostic.scanId,
+          kind: diagnostic.kind,
+          startedAt: diagnostic.startedAt,
+          finishedAt: diagnostic.finishedAt,
+          candidateCount: diagnostic.candidateCount,
+          evaluatedCount: diagnostic.evaluatedCount,
+          savedHits: diagnostic.savedHits,
+          warningCount: diagnostic.warnings.length,
+          failedSourceCount,
+          items: [diagnostic]
+        });
+        continue;
+      }
+
+      group.startedAt = dateValue(diagnostic.startedAt) < dateValue(group.startedAt) ? diagnostic.startedAt : group.startedAt;
+      group.finishedAt = dateValue(diagnostic.finishedAt) > dateValue(group.finishedAt) ? diagnostic.finishedAt : group.finishedAt;
+      group.candidateCount += diagnostic.candidateCount;
+      group.evaluatedCount += diagnostic.evaluatedCount;
+      group.savedHits += diagnostic.savedHits;
+      group.warningCount += diagnostic.warnings.length;
+      group.failedSourceCount += failedSourceCount;
+      group.items.push(diagnostic);
+    }
+
+    return Array.from(groups.values())
+      .map((group) => ({
+        ...group,
+        items: [...group.items].sort((left, right) => dateValue(left.finishedAt) - dateValue(right.finishedAt))
+      }))
+      .sort((left, right) => dateValue(right.finishedAt) - dateValue(left.finishedAt));
+  }, [diagnostics]);
 
   const submitKeyword = async (event: FormEvent) => {
     event.preventDefault();
@@ -496,7 +783,7 @@ export function App() {
         }}
       >
         <div className="stats-grid">
-          <StatTile label="命中信号" value={hits.length} icon={Zap} />
+          <StatTile label="命中信号" value={visibleHits.length} icon={Zap} />
           <StatTile label="平均热度" value={averageHeat} icon={Gauge} />
           <StatTile label="高可信命中" value={trustedHits} icon={ShieldCheck} />
           <StatTile label="热点聚合" value={hotspots.length} icon={Radar} />
@@ -507,9 +794,163 @@ export function App() {
             <SectionHeader eyebrow="Signal Feed" title="热点新闻" description="AI 过滤后的高价值变化，按热度和可信度进入你的视野。">
               <Flame size={20} />
             </SectionHeader>
+            <div className="feed-toolbar">
+              <div className="sort-rail" role="radiogroup" aria-label="热点排序方式">
+                {sortOptions.map((option) => {
+                  const Icon = option.icon;
+                  return (
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={hitSort === option.value}
+                      className={cn("sort-pill", hitSort === option.value && "active")}
+                      key={option.value}
+                      onClick={() => setHitSort(option.value)}
+                    >
+                      <Icon size={17} />
+                      <span>{option.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="feed-actions">
+                <button
+                  type="button"
+                  className={cn("filter-trigger", showHitFilters && "open", activeFilterCount > 0 && "active")}
+                  onClick={() => setShowHitFilters((value) => !value)}
+                  aria-expanded={showHitFilters}
+                  aria-controls="hit-filter-popover"
+                >
+                  <Filter size={18} />
+                  <span>筛选</span>
+                  {activeFilterCount > 0 && <strong>{activeFilterCount}</strong>}
+                </button>
+                <button type="button" className="reset-trigger" onClick={resetHitFilters} aria-label="重置排序和筛选">
+                  <RotateCcw size={17} />
+                  <span>重置</span>
+                </button>
+              </div>
+
+              {showHitFilters && (
+                <motion.div
+                  className="filter-popover"
+                  id="hit-filter-popover"
+                  initial={{ opacity: 0, y: -8, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  <div className="filter-popover-head">
+                    <span>筛选规则</span>
+                    <small>
+                      显示 {visibleHits.length} / {hits.length} 条
+                    </small>
+                  </div>
+                  <div className="filter-grid">
+                    <label className="control-field">
+                      <span>时间</span>
+                      <select
+                        value={hitFilters.timeRange}
+                        onChange={(event) =>
+                          setHitFilters((current) => ({ ...current, timeRange: event.target.value as TimeRange }))
+                        }
+                      >
+                        {timeRangeOptions.map((option) => (
+                          <option value={option.value} key={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="control-field">
+                      <span>监控</span>
+                      <select
+                        value={hitFilters.monitor}
+                        onChange={(event) => setHitFilters((current) => ({ ...current, monitor: event.target.value }))}
+                      >
+                        {monitorOptions.map((option) => (
+                          <option value={option.value} key={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="control-field">
+                      <span>类型</span>
+                      <select
+                        value={hitFilters.sourceType}
+                        onChange={(event) => setHitFilters((current) => ({ ...current, sourceType: event.target.value }))}
+                      >
+                        {sourceTypeOptions.map((option) => (
+                          <option value={option.value} key={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="control-field">
+                      <span>来源</span>
+                      <select
+                        value={hitFilters.source}
+                        onChange={(event) => setHitFilters((current) => ({ ...current, source: event.target.value }))}
+                      >
+                        {sourceOptions.map((option) => (
+                          <option value={option.value} key={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="control-field">
+                      <span>热度</span>
+                      <select
+                        value={hitFilters.minHotness}
+                        onChange={(event) => setHitFilters((current) => ({ ...current, minHotness: event.target.value }))}
+                      >
+                        {hotnessOptions.map((option) => (
+                          <option value={option.value} key={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="control-field">
+                      <span>可信度</span>
+                      <select
+                        value={hitFilters.minConfidence}
+                        onChange={(event) =>
+                          setHitFilters((current) => ({ ...current, minConfidence: event.target.value }))
+                        }
+                      >
+                        {confidenceOptions.map((option) => (
+                          <option value={option.value} key={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="filter-popover-actions">
+                    <button type="button" className="reset-trigger" onClick={resetHitFilters}>
+                      清空
+                    </button>
+                    <button type="button" className="filter-done" onClick={() => setShowHitFilters(false)}>
+                      完成
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </div>
+            <div className="feed-filter-meta">
+              <span>
+                显示 {visibleHits.length} / {hits.length} 条
+                {activeFilterCount > 0 ? `，已启用 ${activeFilterCount} 个筛选` : "，默认热度综合"}
+              </span>
+            </div>
             <div className="hit-list">
               {hits.length === 0 && <EmptyState>还没有命中。添加监控词后点击扫描，第一束信号会出现在这里。</EmptyState>}
-              {hits.map((hit) => (
+              {hits.length > 0 && visibleHits.length === 0 && <EmptyState>当前筛选没有结果。放宽时间、来源或分数门槛试试。</EmptyState>}
+              {paginatedHits.map((hit) => (
                 <motion.button
                   className={cn("hit-card aurora-card", selectedHit?.id === hit.id && "selected")}
                   key={hit.id}
@@ -528,6 +969,30 @@ export function App() {
                 </motion.button>
               ))}
             </div>
+            {visibleHits.length > HITS_PER_PAGE && (
+              <div className="feed-pagination" aria-label="热点新闻分页">
+                <button
+                  type="button"
+                  onClick={() => setHitPage((page) => Math.max(1, page - 1))}
+                  disabled={hitPage <= 1}
+                >
+                  <ChevronLeft size={17} />
+                  上一页
+                </button>
+                <span>
+                  第 {hitPage} / {hitPageCount} 页
+                  <small>每页 {HITS_PER_PAGE} 条</small>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setHitPage((page) => Math.min(hitPageCount, page + 1))}
+                  disabled={hitPage >= hitPageCount}
+                >
+                  下一页
+                  <ChevronRight size={17} />
+                </button>
+              </div>
+            )}
           </section>
 
           <aside className="surface detail-surface" aria-label="热点详情">
@@ -705,7 +1170,7 @@ export function App() {
       </section>
 
       <section
-        className="workspace-section last-section"
+        className="workspace-section"
         ref={(node) => {
           sectionRefs.current.timeline = node;
         }}
@@ -727,67 +1192,97 @@ export function App() {
             </div>
           </section>
 
-          <aside className="side-stack">
-            <section className="surface hotspot-surface">
-              <SectionHeader eyebrow="Radar" title="热点雷达" description="范围扫描聚合出的趋势会汇总在这里。">
-                <Radar size={20} />
-              </SectionHeader>
-              <div className="hotspots">
-                {hotspots.length === 0 && <EmptyState>还没有聚合热点。</EmptyState>}
-                {hotspots.map((hotspot) => (
-                  <article key={hotspot.id} className="hotspot aurora-card">
-                    <ScoreOrb value={hotspot.score} />
-                    <div>
-                      <strong>{hotspot.title}</strong>
-                      <p>{hotspot.summary}</p>
-                      <small>
-                        {hotspot.scope} · {hotspot.sources.length} 个来源
-                      </small>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </section>
-
-            <section className="surface diagnostic-surface">
-              <SectionHeader eyebrow="Diagnostics" title="扫描诊断" description="用来判断来源抓取、AI 评估和过滤是否正常。">
-                <Telescope size={20} />
-              </SectionHeader>
-              <div className="diagnostics">
-                {diagnostics.length === 0 && <EmptyState>还没有诊断记录。手动扫描后这里会显示来源抓取和过滤情况。</EmptyState>}
-                {diagnostics.slice(0, 5).map((diagnostic) => (
-                  <article key={diagnostic.id} className="diagnostic">
-                    <div className="diagnostic-head">
-                      <strong>{diagnostic.query}</strong>
-                      <span>{dateTime(diagnostic.finishedAt)}</span>
-                    </div>
-                    <div className="diagnostic-metrics">
-                      <span>候选 {diagnostic.candidateCount}</span>
-                      <span>评估 {diagnostic.evaluatedCount}</span>
-                      <span>保存 {diagnostic.savedHits}</span>
-                    </div>
-                    <div className="source-mini">
-                      {diagnostic.sources.slice(0, 8).map((source) => (
-                        <span
-                          className={source.status === "failed" ? "source-failed" : source.returnedCount > 0 ? "source-ok" : ""}
-                          key={`${diagnostic.id}-${source.source}`}
-                        >
-                          {source.source}: {source.returnedCount}
-                        </span>
-                      ))}
-                    </div>
-                    {diagnostic.filtered.length > 0 && (
-                      <p className="filter-summary">
-                        {diagnostic.filtered.slice(0, 3).map((item) => `${item.reason} x ${item.count}`).join(" / ")}
-                      </p>
-                    )}
-                    {diagnostic.warnings.length > 0 && <p className="filter-summary warn-text">{diagnostic.warnings[0]}</p>}
-                  </article>
-                ))}
-              </div>
-            </section>
-          </aside>
+          <section className="surface hotspot-surface">
+            <SectionHeader eyebrow="Radar" title="热点雷达" description="范围扫描聚合出的趋势会汇总在这里。">
+              <Radar size={20} />
+            </SectionHeader>
+            <div className="hotspots">
+              {hotspots.length === 0 && <EmptyState>还没有聚合热点。</EmptyState>}
+              {hotspots.map((hotspot) => (
+                <article key={hotspot.id} className="hotspot aurora-card">
+                  <ScoreOrb value={hotspot.score} />
+                  <div>
+                    <strong>{hotspot.title}</strong>
+                    <p>{hotspot.summary}</p>
+                    <small>
+                      {hotspot.scope} · {hotspot.sources.length} 个来源
+                    </small>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
         </div>
+      </section>
+
+      <section
+        className="workspace-section last-section"
+        ref={(node) => {
+          sectionRefs.current.diagnostics = node;
+        }}
+      >
+        <section className="surface diagnostic-surface diagnostic-page">
+          <SectionHeader eyebrow="Diagnostics" title="扫描诊断" description="按每一次扫描时间分组，查看来源抓取、AI 评估和过滤结果。">
+            <Telescope size={20} />
+          </SectionHeader>
+          <div className="diagnostic-groups">
+            {diagnosticGroups.length === 0 && <EmptyState>还没有诊断记录。手动扫描后这里会显示来源抓取和过滤情况。</EmptyState>}
+            {diagnosticGroups.map((group) => (
+              <article key={group.scanId} className="diagnostic-group">
+                <div className="diagnostic-group-head">
+                  <div>
+                    <span>{group.kind === "keywords" ? "关键词扫描" : "范围扫描"}</span>
+                    <strong>{dateTime(group.finishedAt)}</strong>
+                    <small>{group.items.length} 个目标 · {group.scanId}</small>
+                  </div>
+                  <div className="diagnostic-metrics">
+                    <span>候选 {group.candidateCount}</span>
+                    <span>评估 {group.evaluatedCount}</span>
+                    <span>保存 {group.savedHits}</span>
+                    <span>警告 {group.warningCount}</span>
+                    <span>失败源 {group.failedSourceCount}</span>
+                  </div>
+                </div>
+
+                <div className="diagnostic-group-items">
+                  {group.items.map((diagnostic) => (
+                    <article key={diagnostic.id} className="diagnostic">
+                      <div className="diagnostic-head">
+                        <strong>{diagnostic.query}</strong>
+                        <span>{dateTime(diagnostic.finishedAt)}</span>
+                      </div>
+                      <div className="diagnostic-metrics">
+                        <span>候选 {diagnostic.candidateCount}</span>
+                        <span>评估 {diagnostic.evaluatedCount}</span>
+                        <span>保存 {diagnostic.savedHits}</span>
+                      </div>
+                      <div className="source-mini">
+                        {diagnostic.sources.map((source, index) => (
+                          <span
+                          className={source.status === "failed" ? "source-failed" : source.returnedCount > 0 ? "source-ok" : ""}
+                          key={`${diagnostic.id}-${source.source}-${index}`}
+                        >
+                            {source.source}: 候选 {source.returnedCount} / 入AI {source.selectedForEvaluationCount ?? 0} / 存{" "}
+                            {source.savedCount ?? 0}
+                            {(source.skippedByEvaluationLimit ?? 0) + (source.skippedByCandidateLimit ?? 0) > 0
+                              ? ` / 截断 ${(source.skippedByEvaluationLimit ?? 0) + (source.skippedByCandidateLimit ?? 0)}`
+                              : ""}
+                        </span>
+                        ))}
+                      </div>
+                      {diagnostic.filtered.length > 0 && (
+                        <p className="filter-summary">
+                          {diagnostic.filtered.slice(0, 3).map((item) => `${item.reason} x ${item.count}`).join(" / ")}
+                        </p>
+                      )}
+                      {diagnostic.warnings.length > 0 && <p className="filter-summary warn-text">{diagnostic.warnings[0]}</p>}
+                    </article>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       </section>
     </main>
   );

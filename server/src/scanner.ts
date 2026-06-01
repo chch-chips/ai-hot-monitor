@@ -110,6 +110,17 @@ function reasonList(reasons: Map<string, number>) {
     .sort((left, right) => right.count - left.count || left.reason.localeCompare(right.reason));
 }
 
+function attachSavedCountsToSources(sources: ScanDiagnostic["sources"], saved: Hit[]) {
+  const savedCounts = new Map<string, number>();
+  for (const hit of saved) {
+    savedCounts.set(hit.candidate.source, (savedCounts.get(hit.candidate.source) ?? 0) + 1);
+  }
+  return sources.map((source) => ({
+    ...source,
+    savedCount: savedCounts.get(source.source) ?? 0
+  }));
+}
+
 async function evaluateForQuery(
   query: string,
   candidates: CandidateItem[],
@@ -233,7 +244,7 @@ export async function scanKeywords(keywordId?: string): Promise<ScanResult> {
       evaluatedCount: evaluated.evaluatedCount,
       savedHits: evaluated.saved.length,
       warnings: [...collected.warnings, ...evaluated.warnings],
-      sources: collected.sourceReports,
+      sources: attachSavedCountsToSources(collected.sourceReports, evaluated.saved),
       filtered: evaluated.filtered
     });
   }
@@ -307,7 +318,7 @@ export async function scanScopes(scopeId?: string): Promise<ScanResult> {
       evaluatedCount: evaluated.evaluatedCount,
       savedHits: evaluated.saved.length,
       warnings: [...collected.warnings, ...evaluated.warnings],
-      sources: collected.sourceReports,
+      sources: attachSavedCountsToSources(collected.sourceReports, evaluated.saved),
       filtered: evaluated.filtered
     });
 

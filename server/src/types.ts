@@ -72,6 +72,10 @@ export type SourceFetchReport = {
   linksCount?: number;
   error?: string;
   candidates?: CandidateSummary[];
+  selectedForEvaluationCount?: number;
+  skippedByEvaluationLimit?: number;
+  skippedByCandidateLimit?: number;
+  savedCount?: number;
 };
 
 export type AiEvaluation = {

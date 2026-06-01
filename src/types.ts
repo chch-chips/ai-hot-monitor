@@ -104,6 +104,10 @@ export type SourceFetchReport = {
   linksCount?: number;
   error?: string;
   candidates?: CandidateItem[];
+  selectedForEvaluationCount?: number;
+  skippedByEvaluationLimit?: number;
+  skippedByCandidateLimit?: number;
+  savedCount?: number;
 };
 
 export type ScanDiagnostic = {
