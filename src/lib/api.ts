@@ -1,4 +1,4 @@
-import type { Health, Hit, Hotspot, Keyword, MonitorEvent, PollingSettings, ScanDiagnostic, Scope } from "../types";
+import type { Health, Hit, Hotspot, Keyword, MonitorEvent, MonitorKind, PollingSettings, ScanDiagnostic, Scope } from "../types";
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -29,10 +29,15 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(settings)
     }),
-  addKeyword: (text: string) =>
+  addKeyword: (text: string, kind?: MonitorKind | "auto") =>
     request<Keyword>("/api/keywords", {
       method: "POST",
-      body: JSON.stringify({ text })
+      body: JSON.stringify({ text, kind: kind === "auto" ? undefined : kind })
+    }),
+  updateKeyword: (id: string, kind: MonitorKind | "auto") =>
+    request<Keyword>(`/api/keywords/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ kind })
     }),
   deleteKeyword: (id: string) =>
     request<{ ok: boolean }>(`/api/keywords/${id}`, {
@@ -47,10 +52,10 @@ export const api = {
     request<{ ok: boolean }>(`/api/scopes/${id}`, {
       method: "DELETE"
     }),
-  scanKeywords: () =>
+  scanKeywords: (id?: string) =>
     request<{ scanned: number; savedHits: number; warnings: string[] }>("/api/scan/keywords", {
       method: "POST",
-      body: JSON.stringify({})
+      body: JSON.stringify(id ? { id } : {})
     }),
   scanScopes: () =>
     request<{ scanned: number; savedHits: number; warnings: string[] }>("/api/scan/scopes", {

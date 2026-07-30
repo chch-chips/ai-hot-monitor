@@ -1,12 +1,37 @@
 export type MonitorStatus = "active" | "paused";
+export type MonitorKind = "topic" | "creator" | "brand" | "project";
+
+export type ExpandedQuery = {
+  text: string;
+  reason: string;
+  weight: number;
+  category: "core" | "alias" | "person" | "product" | "technical" | "community";
+};
+
+export type DiscoveredAccount = {
+  platform: string;
+  name: string;
+  url: string;
+  confidence: number;
+  lastFetchedAt?: string;
+};
 
 export type Keyword = {
   id: string;
   text: string;
   note?: string;
+  kind?: MonitorKind;
+  canonicalName?: string;
+  aliases?: string[];
+  expandedQueries?: ExpandedQuery[];
+  discoveredAccounts?: DiscoveredAccount[];
+  classificationConfidence?: number;
+  classificationReason?: string;
   status: MonitorStatus;
   createdAt: string;
   lastScannedAt?: string;
+  lastExpandedAt?: string;
+  lastDiscoveredAt?: string;
 };
 
 export type Scope = {
@@ -23,6 +48,7 @@ export type CandidateSourceType = "official" | "community" | "code" | "paper" | 
 export type CandidateEvidence = {
   source: string;
   sourceType: CandidateSourceType;
+  eventType?: "github_new_repo" | "github_release" | "github_recent_update";
   title: string;
   url: string;
   excerpt?: string;
@@ -34,6 +60,9 @@ export type CandidateEvidence = {
     forks?: number;
     hnPoints?: number;
     hnComments?: number;
+    views?: number;
+    likes?: number;
+    comments?: number;
   };
 };
 
@@ -48,6 +77,7 @@ export type CandidateSummary = {
   id: string;
   source: string;
   sourceType: CandidateSourceType;
+  eventType?: CandidateEvidence["eventType"];
   title: string;
   url: string;
   author?: string;
@@ -94,6 +124,9 @@ export type Hit = {
   keywordId?: string;
   scopeId?: string;
   query: string;
+  targetKind?: MonitorKind;
+  targetName?: string;
+  targetAliases?: string[];
   candidate: CandidateItem;
   evaluation: AiEvaluation;
   createdAt: string;
@@ -134,6 +167,9 @@ export type ScanDiagnostic = {
   kind: "keywords" | "scopes";
   query: string;
   targetId?: string;
+  targetKind?: MonitorKind;
+  expandedQueries?: ExpandedQuery[];
+  discoveredAccounts?: DiscoveredAccount[];
   startedAt: string;
   finishedAt: string;
   candidateCount: number;

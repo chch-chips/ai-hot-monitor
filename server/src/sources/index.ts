@@ -1,6 +1,6 @@
 import Parser from "rss-parser";
 import { XMLParser } from "fast-xml-parser";
-import type { CandidateEvidence, CandidateItem, CandidateSourceType, SourceFetchReport } from "../types";
+import type { CandidateEvidence, CandidateItem, CandidateSourceType, MonitorKind, SourceFetchReport } from "../types";
 import { createId, normalizeUrl, nowIso } from "../utils";
 import { logger } from "../logger";
 import { config } from "../config";
@@ -14,6 +14,12 @@ type SourceAdapterResult = {
 };
 
 type SourceAdapter = (query: string) => Promise<CandidateItem[] | SourceAdapterResult>;
+
+type CollectCandidatesOptions = {
+  targetKind?: MonitorKind;
+  canonicalName?: string;
+  aliases?: string[];
+};
 
 function describeError(error: unknown) {
   if (!(error instanceof Error)) return String(error);
@@ -30,6 +36,7 @@ function summarizeCandidate(candidate: CandidateItem) {
     id: candidate.id,
     source: candidate.source,
     sourceType: candidate.sourceType,
+    eventType: candidate.eventType,
     title: candidate.title,
     url: candidate.url,
     author: candidate.author,
@@ -45,6 +52,7 @@ function evidenceFromCandidate(candidate: CandidateItem): CandidateEvidence {
   return {
     source: candidate.source,
     sourceType: candidate.sourceType,
+    eventType: candidate.eventType,
     title: candidate.title,
     url: candidate.url,
     excerpt: candidate.excerpt,
@@ -87,8 +95,25 @@ function metricHeat(candidate: CandidateItem) {
     (metrics.hnPoints ?? 0) +
     (metrics.hnComments ?? 0) * 2 +
     (metrics.stars ?? 0) / 10 +
-    (metrics.forks ?? 0) / 20
+    (metrics.forks ?? 0) / 20 +
+    (metrics.views ?? 0) / 2000 +
+    (metrics.likes ?? 0) / 100 +
+    (metrics.comments ?? 0) * 2
   );
+}
+
+const dayMs = 24 * 60 * 60 * 1000;
+const githubNewRepoWindowDays = 30;
+const githubReleaseWindowDays = 14;
+
+function daysAgoIso(days: number) {
+  return new Date(Date.now() - days * dayMs).toISOString();
+}
+
+function ageDaysFromIso(value?: string) {
+  const time = value ? Date.parse(value) : NaN;
+  if (!Number.isFinite(time)) return Number.POSITIVE_INFINITY;
+  return Math.max(0, (Date.now() - time) / dayMs);
 }
 
 function candidateScore(candidate: CandidateItem) {
@@ -110,6 +135,15 @@ function mergeMetrics(left: CandidateItem["metrics"], right: CandidateItem["metr
   }
   if (left?.hnComments !== undefined || right?.hnComments !== undefined) {
     merged.hnComments = Math.max(left?.hnComments ?? 0, right?.hnComments ?? 0);
+  }
+  if (left?.views !== undefined || right?.views !== undefined) {
+    merged.views = Math.max(left?.views ?? 0, right?.views ?? 0);
+  }
+  if (left?.likes !== undefined || right?.likes !== undefined) {
+    merged.likes = Math.max(left?.likes ?? 0, right?.likes ?? 0);
+  }
+  if (left?.comments !== undefined || right?.comments !== undefined) {
+    merged.comments = Math.max(left?.comments ?? 0, right?.comments ?? 0);
   }
   return merged;
 }
@@ -144,7 +178,10 @@ function evidenceScore(evidence: CandidateEvidence) {
     (evidence.metrics?.hnPoints ?? 0) +
     (evidence.metrics?.hnComments ?? 0) * 2 +
     (evidence.metrics?.stars ?? 0) / 10 +
-    (evidence.metrics?.forks ?? 0) / 20
+    (evidence.metrics?.forks ?? 0) / 20 +
+    (evidence.metrics?.views ?? 0) / 2000 +
+    (evidence.metrics?.likes ?? 0) / 100 +
+    (evidence.metrics?.comments ?? 0) * 2
   );
 }
 
@@ -356,6 +393,7 @@ function isLikelyResultLink(source: string, url: string) {
     const host = parsed.hostname.toLowerCase();
     const path = parsed.pathname.toLowerCase();
     if (/\.(png|jpg|jpeg|gif|svg|webp|ico|css|js)$/i.test(parsed.pathname)) return false;
+    if (host.includes("baike.baidu.com") || host.includes("baike.sogou.com")) return false;
     if (source.includes("Google News")) return host.includes("news.google.") || host.includes("google.") || !host.includes("accounts.google.");
     if (source.includes("Bing News")) return !host.includes("go.microsoft.com") && !host.includes("account.microsoft.com");
     if (source.includes("Baidu")) {
@@ -400,6 +438,9 @@ function isNoisySearchResult(input: { source: string; title: string; url: string
   ]);
 
   if (genericTitles.has(title)) return true;
+  if (host.includes("baike.baidu.com") || host.includes("baike.sogou.com") || host === "e.baidu.com" || host === "top.baidu.com") return true;
+  const appDownloadNoise = ["app下载", "最新版", "安卓版", "官方版", "免费安装下载", "豌豆荚", "k73游戏之家", "5577安卓网", "安粉丝网"];
+  if (appDownloadNoise.some((token) => title.includes(token))) return true;
 
   if (input.source.includes("Bing News")) {
     if (title.includes("we didn't find any results")) return true;
@@ -465,12 +506,20 @@ function searchTerms(query: string) {
   return Array.from(new Set(terms));
 }
 
+function cjkBoundaryTerms(query: string) {
+  const compact = query.replace(/\s+/g, "");
+  if (!/^[\u3400-\u9fff]+$/u.test(compact) || compact.length < 4) return [];
+  return Array.from(new Set([compact.slice(0, 2).toLowerCase(), compact.slice(-2).toLowerCase()]));
+}
+
 function isQueryRelevantResult(query: string, title?: string, excerpt?: string) {
   const terms = searchTerms(query);
   if (terms.length === 0) return true;
   const text = normalizeSearchText(`${title ?? ""} ${excerpt ?? ""}`);
   const compactText = text.replace(/\s+/g, "");
-  return terms.some((term) => text.includes(term) || compactText.includes(term));
+  if (terms.some((term) => text.includes(term) || compactText.includes(term))) return true;
+  const boundaryTerms = cjkBoundaryTerms(query);
+  return boundaryTerms.length > 0 && boundaryTerms.every((term) => text.includes(term) || compactText.includes(term));
 }
 
 function addCandidateIfUseful(input: {
@@ -631,34 +680,222 @@ const hackerNews: SourceAdapter = async (query) => {
     );
 };
 
-const githubSearch: SourceAdapter = async (query) => {
-  const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}+in:name,description&sort=updated&order=desc&per_page=8`;
+function numberFromBilibiliMetric(value: unknown) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value !== "string") return 0;
+  const normalized = value.trim().toLowerCase();
+  if (!normalized || normalized === "--") return 0;
+  const numeric = Number(normalized.replace(/[,，]/g, "").replace(/[万w]/i, ""));
+  if (!Number.isFinite(numeric)) return 0;
+  if (/[万w]/i.test(normalized)) return Math.round(numeric * 10_000);
+  return numeric;
+}
+
+const bilibiliSearch: SourceAdapter = async (query) => {
+  const url = `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(query)}&order=pubdate&page=1&page_size=12`;
   const data = await fetchJson<{
-    items: Array<{
-      full_name: string;
-      html_url: string;
-      description?: string;
-      updated_at?: string;
-      owner?: { login?: string };
-      stargazers_count?: number;
-      forks_count?: number;
-    }>;
-  }>(url);
-  return data.items.map((repo) =>
-    makeCandidate({
-      source: "GitHub Search",
-      sourceType: "code",
-      title: `${repo.full_name} (${repo.stargazers_count ?? 0} stars)`,
-      url: repo.html_url,
-      excerpt: repo.description,
-      author: repo.owner?.login,
-      publishedAt: repo.updated_at,
-      metrics: {
-        stars: repo.stargazers_count ?? 0,
-        forks: repo.forks_count ?? 0
-      }
-    })
+    code?: number;
+    message?: string;
+    data?: {
+      result?: Array<{
+        bvid?: string;
+        arcurl?: string;
+        title?: string;
+        description?: string;
+        author?: string;
+        pubdate?: number;
+        play?: number | string;
+        video_review?: number | string;
+        like?: number | string;
+      }>;
+    };
+  }>(url, {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36",
+    Referer: "https://search.bilibili.com/",
+    Origin: "https://search.bilibili.com",
+    Cookie: "buvid3=ai-hot-monitor; b_nut=1"
+  });
+
+  if (data.code !== 0) {
+    throw new Error(`Bilibili search failed: ${data.message ?? data.code ?? "unknown error"}`);
+  }
+
+  const items = data.data?.result ?? [];
+  const candidates = items
+    .filter((item) => item.bvid && item.title)
+    .filter((item) => isQueryRelevantResult(query, item.title, `${item.description ?? ""} ${item.author ?? ""}`))
+    .slice(0, config.firecrawlSearchLimit)
+    .map((item) =>
+      makeCandidate({
+        source: "Bilibili Search",
+        sourceType: "community",
+        title: stripTags(item.title ?? "Untitled").slice(0, 180),
+        url: item.arcurl || `https://www.bilibili.com/video/${item.bvid}`,
+        excerpt: stripTags(item.description ?? item.title ?? "").slice(0, 500),
+        author: item.author,
+        publishedAt: item.pubdate ? new Date(item.pubdate * 1000).toISOString() : undefined,
+        metrics: {
+          views: numberFromBilibiliMetric(item.play),
+          comments: numberFromBilibiliMetric(item.video_review),
+          likes: numberFromBilibiliMetric(item.like)
+        }
+      })
+    );
+
+  logger.info("sources", "Bilibili Search returned candidates", {
+    query,
+    fetchedCount: items.length,
+    returnedCount: candidates.length,
+    candidates: candidates.map(summarizeCandidate)
+  });
+
+  return {
+    candidates,
+    report: {
+      status: "ok",
+      request: url,
+      fetchedCount: items.length,
+      returnedCount: candidates.length
+    }
+  };
+};
+
+async function latestGithubRelease(fullName: string) {
+  try {
+    return await fetchJson<{
+      html_url?: string;
+      tag_name?: string;
+      name?: string;
+      body?: string;
+      published_at?: string;
+    }>(`https://api.github.com/repos/${fullName}/releases/latest`, {
+      Accept: "application/vnd.github+json"
+    });
+  } catch (error) {
+    logger.info("sources", "GitHub latest release unavailable", { repo: fullName, error: describeError(error) });
+    return undefined;
+  }
+}
+
+type GithubRepo = {
+  full_name: string;
+  html_url: string;
+  description?: string;
+  created_at?: string;
+  updated_at?: string;
+  pushed_at?: string;
+  owner?: { login?: string };
+  stargazers_count?: number;
+  forks_count?: number;
+};
+
+async function githubRepoSearch(searchQuery: string, sort: "stars" | "updated", perPage = 8) {
+  const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(searchQuery)}&sort=${sort}&order=desc&per_page=${perPage}`;
+  const data = await fetchJson<{ items: GithubRepo[] }>(url, {
+    Accept: "application/vnd.github+json"
+  });
+  return { url, items: data.items };
+}
+
+const githubSearch: SourceAdapter = async (query) => {
+  const createdSince = daysAgoIso(githubNewRepoWindowDays).slice(0, 10);
+  const [newRepoSearch, releaseRepoSearch] = await Promise.all([
+    githubRepoSearch(`${query} in:name,description created:>=${createdSince}`, "stars"),
+    githubRepoSearch(`${query} in:name,description`, "stars")
+  ]);
+  const repoMap = new Map<string, { repo: GithubRepo; source: "new_repo_search" | "release_search" | "both" }>();
+  for (const repo of newRepoSearch.items) {
+    repoMap.set(repo.full_name, { repo, source: "new_repo_search" });
+  }
+  for (const repo of releaseRepoSearch.items) {
+    const existing = repoMap.get(repo.full_name);
+    repoMap.set(repo.full_name, { repo, source: existing ? "both" : "release_search" });
+  }
+
+  const candidates: CandidateItem[] = [];
+  const releaseRepos: GithubRepo[] = [];
+  for (const { repo, source } of repoMap.values()) {
+    const stars = repo.stargazers_count ?? 0;
+    const forks = repo.forks_count ?? 0;
+    const createdAgeDays = ageDaysFromIso(repo.created_at);
+    if (source !== "release_search" && createdAgeDays <= githubNewRepoWindowDays) {
+      candidates.push(
+        makeCandidate({
+          source: "GitHub Search",
+          sourceType: "code",
+          eventType: "github_new_repo",
+          title: `${repo.full_name} new repo (${stars} stars)`,
+          url: repo.html_url,
+          excerpt: [
+            repo.description,
+            `GitHub repository created ${repo.created_at ?? "recently"}.`,
+            `Latest push: ${repo.pushed_at ?? repo.updated_at ?? "unknown"}.`
+          ].filter(Boolean).join(" "),
+          author: repo.owner?.login,
+          publishedAt: repo.created_at,
+          metrics: {
+            stars,
+            forks
+          }
+        })
+      );
+      continue;
+    }
+
+    if (source === "new_repo_search") continue;
+    releaseRepos.push(repo);
+  }
+
+  const releaseResults = await Promise.all(
+    releaseRepos.map(async (repo) => ({
+      repo,
+      release: await latestGithubRelease(repo.full_name)
+    }))
   );
+  for (const { repo, release } of releaseResults) {
+    if (!release) continue;
+    const publishedAgeDays = ageDaysFromIso(release.published_at);
+    if (publishedAgeDays > githubReleaseWindowDays) continue;
+    const stars = repo.stargazers_count ?? 0;
+    const forks = repo.forks_count ?? 0;
+    candidates.push(
+      makeCandidate({
+        source: "GitHub Search",
+        sourceType: "code",
+        eventType: "github_release",
+        title: `${repo.full_name} ${release.tag_name ?? "release"} (${stars} stars)`,
+        url: release.html_url ?? repo.html_url,
+        excerpt: [
+          release.name ? `Release: ${release.name}.` : undefined,
+          release.body?.replace(/\s+/g, " ").trim().slice(0, 360),
+          repo.description,
+          `Published at ${release.published_at}.`
+        ].filter(Boolean).join(" "),
+        author: repo.owner?.login,
+        publishedAt: release.published_at,
+        metrics: {
+          stars,
+          forks
+        }
+      })
+    );
+  }
+  logger.info("sources", "GitHub Search filtered repository updates into news-like events", {
+    query,
+    fetchedCount: repoMap.size,
+    returnedCount: candidates.length,
+    ignoredUpdateCount: repoMap.size - candidates.length,
+    candidates: candidates.map(summarizeCandidate)
+  });
+  return {
+    candidates,
+    report: {
+      status: "ok",
+      request: `${newRepoSearch.url} | ${releaseRepoSearch.url}`,
+      fetchedCount: repoMap.size,
+      returnedCount: candidates.length
+    }
+  };
 };
 
 const arxivSearch: SourceAdapter = async (query) => {
@@ -728,34 +965,75 @@ const officialRss: SourceAdapter = async (query) => {
   return feeds.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
 };
 
+function hasCJK(text: string) {
+  return /[\u3400-\u9fff\u4e00-\u9fff]/u.test(text);
+}
+
 function searchUrlAdapters(query: string) {
   const encoded = encodeURIComponent(query);
+  const isCJK = hasCJK(query);
+
+  const googleNews: Array<{
+    name: string;
+    url: string;
+    sourceType: CandidateSourceType;
+    waitForMs?: number;
+  }> = isCJK
+    ? [
+        {
+          name: "Google News CN via Firecrawl",
+          url: `https://news.google.com/search?q=${encoded}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`,
+          sourceType: "unknown" as const,
+          waitForMs: 6000
+        }
+      ]
+    : [
+        {
+          name: "Google News via Firecrawl",
+          url: `https://news.google.com/search?q=${encoded}&hl=en-US&gl=US&ceid=US:en`,
+          sourceType: "unknown" as const
+        },
+        {
+          name: "Google News CN via Firecrawl",
+          url: `https://news.google.com/search?q=${encoded}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`,
+          sourceType: "unknown" as const
+        }
+      ];
+
+  const bingNewsUrl = isCJK
+    ? `https://www.bing.com/news/search?q=${encoded}&qft=interval%3D%227%22&form=YFNR&setlang=zh-cn&cc=cn`
+    : `https://www.bing.com/news/search?q=${encoded}&qft=interval%3D%227%22&form=YFNR`;
+
   return [
-    {
-      name: "Google News via Firecrawl",
-      url: `https://news.google.com/search?q=${encoded}&hl=en-US&gl=US&ceid=US:en`,
-      sourceType: "unknown" as const
-    },
-    {
-      name: "Google News CN via Firecrawl",
-      url: `https://news.google.com/search?q=${encoded}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`,
-      sourceType: "unknown" as const
-    },
+    ...googleNews,
     {
       name: "Bing News via Firecrawl",
-      url: `https://www.bing.com/news/search?q=${encoded}&qft=interval%3D%227%22&form=YFNR`,
+      url: bingNewsUrl,
       sourceType: "unknown" as const
     },
     {
       name: "Baidu Search via Firecrawl",
       url: `https://www.baidu.com/s?wd=${encoded}&tn=news`,
-      sourceType: "unknown" as const
+      sourceType: "unknown" as const,
+      waitForMs: 6000
+    },
+    {
+      name: "Sogou WeChat via Firecrawl",
+      url: `https://weixin.sogou.com/weixin?type=2&query=${encoded}&ie=utf8&s_from=input&_sug_=n&_sug_type_=&gpc=1m`,
+      sourceType: "community" as const,
+      waitForMs: 4000
+    },
+    {
+      name: "Sogou WeChat Account via Firecrawl",
+      url: `https://weixin.sogou.com/weixin?type=1&query=${encoded}&ie=utf8&s_from=input&_sug_=n&_sug_type_=&gpc=1m`,
+      sourceType: "community" as const,
+      waitForMs: 4000
     },
     {
       name: "Sogou Search via Firecrawl",
-      url: `https://www.sogou.com/web?query=${encoded}`,
+      url: `https://www.sogou.com/web?query=${encoded}&gpc=1m`,
       sourceType: "unknown" as const,
-      waitForMs: 1000
+      waitForMs: 4000
     }
   ];
 }
@@ -765,10 +1043,13 @@ function queryMatches(query: string, patterns: RegExp[]) {
 }
 
 function firecrawlSearchAdapters(query: string) {
+  const isCJK = hasCJK(query);
+  const webSearchQuery = isCJK ? query : `${query} AI news latest update`;
+
   const adaptersToUse: Array<{ name: string; run: SourceAdapter }> = [
     {
       name: "Firecrawl Web Search",
-      run: firecrawlSearchAdapter("Firecrawl Web Search", (value) => `${value} AI news latest update`, "unknown")
+      run: firecrawlSearchAdapter("Firecrawl Web Search", () => webSearchQuery, "unknown")
     },
     {
       name: "CSDN Site Search",
@@ -900,6 +1181,19 @@ function firecrawlSearchPageAdapter(
       linksCount: scraped.links?.length ?? 0,
       candidates: candidates.map(summarizeCandidate)
     });
+    if (candidates.length === 0 && (scraped.markdown.length > 5000 || scraped.html.length > 20000 || (scraped.links?.length ?? 0) > 20)) {
+      logger.warn("sources", `${name} has substantial page data but parsed 0 candidates — likely page structure mismatch or all links filtered`, {
+        query,
+        url,
+        markdownLength: scraped.markdown.length,
+        htmlLength: scraped.html.length,
+        linksCount: scraped.links?.length ?? 0,
+        markdownPreview: scraped.markdown.slice(0, 600),
+        linkSample: (scraped.links ?? []).slice(0, 10).map((link) =>
+          typeof link === "string" ? link : `${link.url ?? link.href ?? ""} | ${link.title ?? link.text ?? ""}`
+        )
+      });
+    }
     return {
       candidates,
       report: {
@@ -977,7 +1271,9 @@ function sourcePriority(source: string) {
   if (source.includes("Official") || source.includes("OpenAI") || source.includes("Google AI") || source.includes("Hugging Face")) return 90;
   if (source.includes("Google News")) return 82;
   if (source.includes("Bing News")) return 78;
+  if (source.includes("Sogou WeChat")) return 74;
   if (source.includes("Baidu")) return 70;
+  if (source.includes("Bilibili")) return 69;
   if (source.includes("Hacker News")) return 68;
   if (source.includes("Sogou")) return 66;
   if (source.includes("InfoQ")) return 64;
@@ -1026,8 +1322,7 @@ function countCandidatesBySource(candidates: CandidateItem[]) {
 
 function selectBalancedEvaluationCandidates(query: string, sorted: CandidateItem[]) {
   const evaluationLimit = Math.min(config.maxAiEvaluationsPerQuery, sorted.length);
-  const minPerSource = 2;
-  const maxPerSource = 6;
+
   const grouped = new Map<string, CandidateItem[]>();
   for (const candidate of sorted) {
     const group = grouped.get(candidate.source) ?? [];
@@ -1042,7 +1337,6 @@ function selectBalancedEvaluationCandidates(query: string, sorted: CandidateItem
 
   const selected: CandidateItem[] = [];
   const selectedKeys = new Set<string>();
-  const perSourceCount = new Map<string, number>();
 
   const addCandidate = (candidate: CandidateItem) => {
     if (selected.length >= evaluationLimit) return false;
@@ -1050,24 +1344,17 @@ function selectBalancedEvaluationCandidates(query: string, sorted: CandidateItem
     if (selectedKeys.has(key)) return false;
     selected.push(candidate);
     selectedKeys.add(key);
-    perSourceCount.set(candidate.source, (perSourceCount.get(candidate.source) ?? 0) + 1);
     return true;
   };
 
-  for (let round = 0; round < minPerSource && selected.length < evaluationLimit; round += 1) {
-    for (const source of sourceOrder) {
-      const candidate = grouped.get(source)?.[round];
-      if (candidate) addCandidate(candidate);
-      if (selected.length >= evaluationLimit) break;
-    }
+  // Phase 1: guarantee 1 slot per source (diversity floor)
+  for (const source of sourceOrder) {
+    const candidate = grouped.get(source)?.[0];
+    if (candidate) addCandidate(candidate);
+    if (selected.length >= evaluationLimit) return selected;
   }
 
-  for (const candidate of sorted) {
-    if (selected.length >= evaluationLimit) break;
-    if ((perSourceCount.get(candidate.source) ?? 0) >= maxPerSource) continue;
-    addCandidate(candidate);
-  }
-
+  // Phase 2: all remaining candidates compete by global score, no per-source cap
   for (const candidate of sorted) {
     if (selected.length >= evaluationLimit) break;
     addCandidate(candidate);
@@ -1102,23 +1389,85 @@ function applyCandidateFlowStats(
 
 const adapters: Array<{ name: string; run: SourceAdapter }> = [
   { name: "Hacker News", run: hackerNews },
+  { name: "Bilibili Search", run: bilibiliSearch },
   { name: "GitHub Search", run: githubSearch },
   { name: "arXiv", run: arxivSearch },
   { name: "Official RSS", run: officialRss }
 ];
 
-export async function collectCandidates(query: string, scanId?: string) {
+function sourceAllowedForTarget(source: string, query: string, options: CollectCandidatesOptions) {
+  const isCJK = hasCJK(query);
+  if (!options.targetKind) return true;
+
+  if (options.targetKind === "creator" && isCJK) {
+    return [
+      "Bilibili Search",
+      "GitHub Search",
+      "Sogou WeChat via Firecrawl",
+      "Sogou WeChat Account via Firecrawl",
+      "Sogou Search via Firecrawl",
+      "Firecrawl Web Search",
+      "CSDN Site Search",
+      "Juejin Site Search"
+    ].includes(source);
+  }
+
+  if (options.targetKind === "project" && isCJK) {
+    return [
+      "Bilibili Search",
+      "GitHub Search",
+      "Baidu Search via Firecrawl",
+      "Sogou WeChat via Firecrawl",
+      "Sogou WeChat Account via Firecrawl",
+      "Sogou Search via Firecrawl",
+      "Firecrawl Web Search",
+      "CSDN Site Search",
+      "Juejin Site Search",
+      "InfoQ CN Site Search"
+    ].includes(source);
+  }
+
+  return true;
+}
+
+function skippedSourceReport(source: string, query: string, options: CollectCandidatesOptions): SourceFetchReport {
+  return {
+    source,
+    query,
+    status: "skipped",
+    fetchedCount: 0,
+    returnedCount: 0,
+    selectedForEvaluationCount: 0,
+    skippedByEvaluationLimit: 0,
+    skippedByCandidateLimit: 0,
+    savedCount: 0,
+    error: `Skipped by ${options.targetKind ?? "default"} source strategy`
+  };
+}
+
+export async function collectCandidates(query: string, scanId?: string, options: CollectCandidatesOptions = {}) {
   logger.info("sources", `Collecting candidates for "${query}"`, { scanId, query });
   const firecrawlAdapters = searchUrlAdapters(query).map((item) => ({
     name: item.name,
     run: firecrawlSearchPageAdapter(item.name, item.url, item.sourceType, { waitForMs: item.waitForMs })
   }));
-  const activeAdapters = [...adapters, ...firecrawlAdapters, ...firecrawlSearchAdapters(query)];
+  const allAdapters = [...adapters, ...firecrawlAdapters, ...firecrawlSearchAdapters(query)];
+  const activeAdapters = allAdapters.filter((adapter) => sourceAllowedForTarget(adapter.name, query, options));
+  const skippedAdapters = allAdapters.filter((adapter) => !sourceAllowedForTarget(adapter.name, query, options));
   const settled = await Promise.allSettled(activeAdapters.map((adapter) => adapter.run(query)));
   const warnings: string[] = [];
-  const sourceReports: SourceFetchReport[] = [];
+  const sourceReports: SourceFetchReport[] = skippedAdapters.map((adapter) => skippedSourceReport(adapter.name, query, options));
   const candidateMap = new Map<string, CandidateItem>();
   const candidates: CandidateItem[] = [];
+
+  if (skippedAdapters.length) {
+    logger.info("sources", "Skipped low-yield sources for target strategy", {
+      scanId,
+      query,
+      targetKind: options.targetKind,
+      skippedSources: skippedAdapters.map((adapter) => adapter.name)
+    });
+  }
 
   settled.forEach((result, index) => {
     const adapter = activeAdapters[index];

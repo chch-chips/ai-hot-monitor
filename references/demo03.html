@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>System Logs - Hotspot AI</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "error": "#ffb4ab",
+                        "surface-container": "#201f21",
+                        "surface-container-lowest": "#0e0e10",
+                        "on-tertiary": "#003824",
+                        "surface-tint": "#d0bcff",
+                        "background": "#0b0b0c",
+                        "secondary-fixed": "#d8e2ff",
+                        "surface-container-low": "#1c1b1d",
+                        "surface": "#131315",
+                        "on-error": "#690005",
+                        "on-secondary-fixed": "#001a42",
+                        "on-tertiary-fixed-variant": "#005236",
+                        "on-background": "#e5e1e4",
+                        "surface-container-high": "#2a2a2c",
+                        "on-primary": "#3c0091",
+                        "on-secondary": "#002e6a",
+                        "on-surface-variant": "#cbc3d7",
+                        "surface-container-highest": "#353437",
+                        "inverse-primary": "#6d3bd7",
+                        "secondary": "#adc6ff",
+                        "tertiary-fixed-dim": "#4edea3",
+                        "secondary-fixed-dim": "#adc6ff",
+                        "on-surface": "#e5e1e4",
+                        "on-primary-container": "#340080",
+                        "tertiary": "#4edea3",
+                        "surface-variant": "#353437",
+                        "on-primary-fixed-variant": "#5516be",
+                        "on-tertiary-fixed": "#002113",
+                        "error-container": "#93000a",
+                        "on-primary-fixed": "#23005c",
+                        "on-error-container": "#ffdad6",
+                        "primary-fixed": "#e9ddff",
+                        "on-secondary-container": "#e6ecff",
+                        "secondary-container": "#0566d9",
+                        "primary-fixed-dim": "#d0bcff",
+                        "on-tertiary-container": "#00311f",
+                        "tertiary-container": "#00a572",
+                        "inverse-surface": "#e5e1e4",
+                        "on-secondary-fixed-variant": "#004395",
+                        "primary-container": "#a078ff",
+                        "outline-variant": "#494454",
+                        "surface-dim": "#131315",
+                        "surface-bright": "#39393b",
+                        "tertiary-fixed": "#6ffbbe",
+                        "primary": "#d0bcff",
+                        "inverse-on-surface": "#313032",
+                        "outline": "#958ea0"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "spacing": {
+                        "xl": "32px",
+                        "xs": "4px",
+                        "base": "4px",
+                        "sm": "8px",
+                        "lg": "24px",
+                        "margin-desktop": "40px",
+                        "margin-mobile": "16px",
+                        "md": "16px",
+                        "gutter": "16px"
+                    },
+                    "fontFamily": {
+                        "headline-lg-mobile": ["Inter"],
+                        "body-md": ["Inter"],
+                        "body-lg": ["Inter"],
+                        "label-sm": ["Inter"],
+                        "display-lg": ["Inter"],
+                        "label-md": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "headline-lg": ["Inter"],
+                        "mono": ["ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Liberation Mono", "Courier New", "monospace"]
+                    },
+                    "fontSize": {
+                        "headline-lg-mobile": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+                        "body-md": ["16px", {"lineHeight": "24px", "fontWeight": "400"}],
+                        "body-lg": ["18px", {"lineHeight": "28px", "fontWeight": "400"}],
+                        "label-sm": ["12px", {"lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "600"}],
+                        "display-lg": ["48px", {"lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "700"}],
+                        "label-md": ["14px", {"lineHeight": "20px", "letterSpacing": "0.02em", "fontWeight": "500"}],
+                        "headline-md": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+                        "headline-lg": ["32px", {"lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "600"}]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .pulse-dot {
+            box-shadow: 0 0 0 0 rgba(78, 222, 163, 0.7);
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(78, 222, 163, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 6px rgba(78, 222, 163, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(78, 222, 163, 0); }
+        }
+
+        /* Custom scrollbar for terminal */
+        .terminal-scroll::-webkit-scrollbar { width: 8px; }
+        .terminal-scroll::-webkit-scrollbar-track { background: transparent; }
+        .terminal-scroll::-webkit-scrollbar-thumb { background: #353437; border-radius: 4px; }
+        .terminal-scroll::-webkit-scrollbar-thumb:hover { background: #494454; }
+
+        .grid-bg {
+            background-size: 40px 40px;
+            background-image: linear-gradient(to right, rgba(255,255,255,0.02) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(255,255,255,0.02) 1px, transparent 1px);
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background min-h-screen flex selection:bg-primary/30 selection:text-primary grid-bg">
+<!-- Main Content Wrapper -->
+<div class="flex-1 flex flex-col min-h-screen w-full relative overflow-hidden">
+<!-- TopAppBar -->
+<header class="bg-surface-container-low/80 backdrop-blur-xl border-b border-outline-variant docked full-width top-0 sticky z-40 flex justify-between items-center h-20 px-lg w-full shadow-lg">
+<div class="flex items-center gap-xl">
+<h1 class="font-display-lg text-4xl font-black text-primary tracking-tighter flex items-center gap-sm">
+<span class="bg-gradient-to-br from-primary to-inverse-primary text-transparent bg-clip-text">Hotspot AI</span>
+<span class="text-tertiary">.</span>
+</h1>
+<nav class="hidden md:flex items-center gap-sm ml-lg border-l border-outline-variant pl-lg">
+<a class="flex items-center gap-xs px-md py-sm rounded-lg text-on-surface-variant font-medium hover:bg-surface-container-high hover:text-on-surface transition-colors duration-200" href="#">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 0;">sensors</span>
+<span class="font-label-md text-label-md">Hotspots</span>
+</a>
+<a class="flex items-center gap-xs px-md py-sm rounded-lg text-on-surface-variant font-medium hover:bg-surface-container-high hover:text-on-surface transition-colors duration-200" href="#">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 0;">monitoring</span>
+<span class="font-label-md text-label-md">Monitoring</span>
+</a>
+<a class="flex items-center gap-xs px-md py-sm rounded-lg text-primary font-bold bg-primary/10 border-b-2 border-primary transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">terminal</span>
+<span class="font-label-md text-label-md">System Logs</span>
+</a>
+</nav>
+</div>
+<div class="flex items-center gap-lg">
+<div class="relative w-72 hidden sm:block">
+<span class="material-symbols-outlined absolute left-sm top-1/2 -translate-y-1/2 text-outline text-sm">search</span>
+<input class="w-full bg-surface-container-highest/50 border border-outline-variant rounded-full py-2 pl-xl pr-md text-on-surface font-body-md text-body-md focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-all placeholder:text-outline/70" placeholder="Search logs..." type="text"/>
+</div>
+<div class="flex items-center gap-sm text-on-surface-variant border-l border-outline-variant pl-sm ml-xs">
+<p class="font-label-sm text-label-sm text-on-surface-variant uppercase mr-sm hidden lg:block">V2.4 Command</p>
+<button class="p-2 rounded-full hover:text-primary transition-colors duration-200 hover:bg-surface-container-high">
+<span class="material-symbols-outlined">settings</span>
+</button>
+<button class="p-2 rounded-full hover:text-primary transition-colors duration-200 hover:bg-surface-container-high">
+<span class="material-symbols-outlined">help</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Canvas -->
+<main class="flex-1 overflow-y-auto p-md md:p-lg">
+<div class="max-w-[1600px] mx-auto grid grid-cols-12 gap-md md:gap-lg">
+<!-- Page Header (Optional, visually anchors the grid) -->
+<div class="col-span-12 mb-sm flex items-end justify-between">
+<div>
+<h2 class="font-headline-lg text-headline-lg text-on-surface flex items-center gap-sm">
+<span class="material-symbols-outlined text-primary text-3xl">memory</span>
+                            System Status
+                        </h2>
+<p class="font-body-md text-body-md text-on-surface-variant mt-xs">Real-time telemetry and event streaming.</p>
+</div>
+<div class="flex items-center gap-xs bg-surface-container-low border border-outline-variant px-sm py-xs rounded-full">
+<div class="w-2 h-2 rounded-full bg-tertiary pulse-dot"></div>
+<span class="font-label-sm text-label-sm text-tertiary uppercase">All Systems Nominal</span>
+</div>
+</div>
+<!-- Health Dashboard (Bento Grid) -->
+<div class="col-span-12 md:col-span-4 bg-surface-container/60 backdrop-blur-sm border border-outline-variant rounded-xl p-lg relative overflow-hidden group hover:border-outline hover:bg-surface-container transition-all shadow-md">
+<div class="absolute -right-12 -top-12 w-32 h-32 bg-primary/10 rounded-full blur-3xl group-hover:bg-primary/20 transition-colors"></div>
+<div class="flex items-center justify-between mb-md relative z-10">
+<span class="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">Core Uptime</span>
+<span class="material-symbols-outlined text-primary text-opacity-80">schedule</span>
+</div>
+<div class="flex items-baseline gap-xs relative z-10">
+<span class="font-display-lg text-5xl font-black text-on-surface tracking-tight">99.99</span>
+<span class="font-headline-md text-headline-md text-on-surface-variant">%</span>
+</div>
+<div class="mt-md w-full bg-surface-container-highest h-1.5 rounded-full overflow-hidden shadow-inner">
+<div class="bg-gradient-to-r from-primary to-inverse-primary h-full w-[99.99%]"></div>
+</div>
+</div>
+<div class="col-span-12 md:col-span-4 bg-surface-container/60 backdrop-blur-sm border border-outline-variant rounded-xl p-lg relative overflow-hidden group hover:border-outline hover:bg-surface-container transition-all shadow-md">
+<div class="absolute -right-12 -top-12 w-32 h-32 bg-tertiary/10 rounded-full blur-3xl group-hover:bg-tertiary/20 transition-colors"></div>
+<div class="flex items-center justify-between mb-md relative z-10">
+<span class="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">Last Pipeline Scrape</span>
+<span class="material-symbols-outlined text-tertiary text-opacity-80">sync</span>
+</div>
+<div class="flex items-baseline gap-xs relative z-10">
+<span class="font-display-lg text-5xl font-black text-on-surface tracking-tight">12</span>
+<span class="font-body-md text-body-md text-on-surface-variant">sec ago</span>
+</div>
+<p class="font-label-sm text-label-sm text-tertiary mt-sm bg-tertiary/10 inline-block px-2 py-1 rounded text-[11px]">+3,402 entities processed</p>
+</div>
+<div class="col-span-12 md:col-span-4 bg-surface-container/60 backdrop-blur-sm border border-outline-variant rounded-xl p-lg relative overflow-hidden group hover:border-outline hover:bg-surface-container transition-all shadow-md">
+<div class="absolute -right-12 -top-12 w-32 h-32 bg-secondary/10 rounded-full blur-3xl group-hover:bg-secondary/20 transition-colors"></div>
+<div class="flex items-center justify-between mb-md relative z-10">
+<span class="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">API Latency (p95)</span>
+<span class="material-symbols-outlined text-secondary text-opacity-80">speed</span>
+</div>
+<div class="flex items-baseline gap-xs relative z-10">
+<span class="font-display-lg text-5xl font-black text-on-surface tracking-tight">42</span>
+<span class="font-body-md text-body-md text-on-surface-variant">ms</span>
+</div>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-sm">Gateway: us-east-1</p>
+</div>
+<!-- Live Log Feed Terminal -->
+<div class="col-span-12 flex flex-col border border-outline-variant rounded-xl bg-surface-container-lowest overflow-hidden h-[650px] mt-md shadow-2xl ring-1 ring-white/5">
+<!-- Terminal Header -->
+<div class="bg-surface-container border-b border-outline-variant px-md py-sm flex justify-between items-center shrink-0">
+<div class="flex items-center gap-sm">
+<div class="flex gap-1.5 mr-2">
+<div class="w-3 h-3 rounded-full bg-error/80"></div>
+<div class="w-3 h-3 rounded-full bg-secondary/80"></div>
+<div class="w-3 h-3 rounded-full bg-tertiary/80"></div>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant text-sm">terminal</span>
+<span class="font-mono text-label-md text-on-surface font-semibold tracking-widest uppercase text-xs">TTY1 - Live Stream</span>
+</div>
+<div class="flex items-center gap-sm">
+<button class="px-sm py-xs border border-outline-variant rounded bg-surface text-on-surface-variant font-label-sm text-label-sm hover:border-secondary hover:text-secondary hover:bg-secondary/5 transition-colors flex items-center gap-xs">
+<span class="material-symbols-outlined text-[16px]">download</span> Export Data
+                            </button>
+<button class="px-sm py-xs border border-outline-variant rounded bg-surface text-on-surface-variant font-label-sm text-label-sm hover:border-error hover:text-error hover:bg-error/5 transition-colors flex items-center gap-xs" onclick="document.getElementById('log-content').innerHTML = ''">
+<span class="material-symbols-outlined text-[16px]">delete</span> Clear Logs
+                            </button>
+</div>
+</div>
+<!-- Terminal Content -->
+<div class="flex-1 p-md overflow-y-auto terminal-scroll font-mono text-[14px] leading-relaxed text-on-surface-variant relative" id="log-container">
+<!-- Fade overlay for top -->
+<div class="absolute top-0 left-0 right-0 h-8 bg-gradient-to-b from-surface-container-lowest to-transparent pointer-events-none"></div>
+<div class="space-y-1.5" id="log-content">
+<div class="flex gap-md hover:bg-surface/50 px-sm py-xs rounded">
+<span class="text-outline shrink-0 opacity-70">2023-10-27 14:32:01.001</span>
+<span class="text-secondary shrink-0 font-bold w-14">[INFO]</span>
+<span class="text-on-surface">Daemon initialized. Binding to port 8080.</span>
+</div>
+<div class="flex gap-md hover:bg-surface/50 px-sm py-xs rounded">
+<span class="text-outline shrink-0 opacity-70">2023-10-27 14:32:02.145</span>
+<span class="text-secondary shrink-0 font-bold w-14">[INFO]</span>
+<span class="text-on-surface">Connecting to upstream cluster <span class="text-primary font-bold">wss://cluster-alpha.internal</span></span>
+</div>
+<div class="flex gap-md hover:bg-surface/50 px-sm py-xs rounded">
+<span class="text-outline shrink-0 opacity-70">2023-10-27 14:32:05.882</span>
+<span class="text-tertiary shrink-0 font-bold w-14">[WARN]</span>
+<span class="text-on-surface">AI Filter triggered on ingress packet <span class="text-outline font-bold">#99482A</span>. Confidence score: 0.89. Routing to quarantine.</span>
+</div>
+<div class="flex gap-md hover:bg-surface/50 px-sm py-xs rounded">
+<span class="text-outline shrink-0 opacity-70">2023-10-27 14:32:10.000</span>
+<span class="text-secondary shrink-0 font-bold w-14">[INFO]</span>
+<span class="text-on-surface">Scraped 12 items from Source Target X. Latency: 34ms.</span>
+</div>
+<div class="flex gap-md hover:bg-surface/50 px-sm py-xs rounded">
+<span class="text-outline shrink-0 opacity-70">2023-10-27 14:32:15.421</span>
+<span class="text-secondary shrink-0 font-bold w-14">[INFO]</span>
+<span class="text-on-surface">Heartbeat ACK received from node <span class="text-primary font-bold">node-04-us-west</span></span>
+</div>
+<div class="flex gap-md hover:bg-surface/50 px-sm py-xs rounded bg-error/10 border-l-2 border-error">
+<span class="text-outline shrink-0 opacity-70">2023-10-27 14:32:18.991</span>
+<span class="text-error shrink-0 font-bold w-14">[ERR]</span>
+<span class="text-error font-medium">Connection timeout to Redis cache instance. Retrying (1/3)...</span>
+</div>
+<div class="flex gap-md hover:bg-surface/50 px-sm py-xs rounded">
+<span class="text-outline shrink-0 opacity-70">2023-10-27 14:32:20.102</span>
+<span class="text-secondary shrink-0 font-bold w-14">[INFO]</span>
+<span class="text-on-surface">Redis connection restored. Syncing delta state.</span>
+</div>
+<div class="flex gap-md hover:bg-surface/50 px-sm py-xs rounded">
+<span class="text-outline shrink-0 opacity-70">2023-10-27 14:32:25.000</span>
+<span class="text-secondary shrink-0 font-bold w-14">[INFO]</span>
+<span class="text-on-surface">Scraped 45 items from Source Target Y. Latency: 41ms.</span>
+</div>
+<div class="flex gap-md hover:bg-surface/50 px-sm py-xs rounded">
+<span class="text-outline shrink-0 opacity-70">2023-10-27 14:32:30.551</span>
+<span class="text-tertiary shrink-0 font-bold w-14">[WARN]</span>
+<span class="text-on-surface">Rate limit approaching for API key <span class="text-outline font-bold">sk_live_***89a</span> (85% consumed).</span>
+</div>
+</div>
+<!-- Blinking cursor -->
+<div class="flex gap-md px-sm py-xs mt-2">
+<span class="w-2 h-5 bg-primary animate-pulse opacity-80 shadow-[0_0_8px_rgba(208,188,255,0.6)]"></span>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+<!-- Simple JS to auto-scroll terminal to bottom initially -->
+<script>
+        const logContainer = document.getElementById('log-container');
+        logContainer.scrollTop = logContainer.scrollHeight;
+    </script>
+</body></html>

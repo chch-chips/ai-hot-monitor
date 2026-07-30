@@ -6,7 +6,8 @@ import { logger, maskSecret } from "./logger";
 import { shouldSurfaceHit } from "./quality";
 import { getPollingSettings, scanKeywords, scanScopes, startScheduler, updatePollingSettings } from "./scanner";
 import { readCollection, writeCollection } from "./storage/jsonStore";
-import type { Keyword, Scope } from "./types";
+import type { Keyword, MonitorKind, Scope } from "./types";
+import { applyProfileToKeyword, enrichKeywordProfile } from "./intelligence";
 import { createId, nowIso } from "./utils";
 
 const app = express();
@@ -61,7 +62,14 @@ app.post("/api/keywords", async (req, res) => {
     res.status(400).json({ error: "关键词不能为空" });
     return;
   }
+  const requestedKind = normalizeMonitorKind(req.body?.kind);
   const keywords = await readCollection("keywords");
+  const existing = keywords.find((item) => item.text.toLowerCase() === text.toLowerCase());
+  if (existing) {
+    res.status(200).json(existing);
+    return;
+  }
+  const profile = await enrichKeywordProfile({ text, requestedKind });
   const keyword: Keyword = {
     id: createId("kw", text),
     text,
@@ -69,10 +77,30 @@ app.post("/api/keywords", async (req, res) => {
     status: "active",
     createdAt: nowIso()
   };
-  if (!keywords.some((item) => item.text.toLowerCase() === text.toLowerCase())) {
-    await writeCollection("keywords", [keyword, ...keywords]);
+  const enriched = applyProfileToKeyword(keyword, profile);
+  await writeCollection("keywords", [enriched, ...keywords]);
+  res.status(201).json(enriched);
+});
+
+app.put("/api/keywords/:id", async (req, res) => {
+  const keywords = await readCollection("keywords");
+  const index = keywords.findIndex((keyword) => keyword.id === req.params.id);
+  if (index < 0) {
+    res.status(404).json({ error: "关键词不存在" });
+    return;
   }
-  res.status(201).json(keyword);
+  const current = keywords[index];
+  const auto = req.body?.kind === "auto";
+  const requestedKind = auto ? undefined : normalizeMonitorKind(req.body?.kind);
+  const profile = await enrichKeywordProfile({
+    text: current.text,
+    requestedKind: auto ? undefined : requestedKind ?? current.kind
+  });
+  const updated = applyProfileToKeyword({ ...current, kind: auto ? undefined : requestedKind ?? current.kind }, profile);
+  const next = [...keywords];
+  next[index] = updated;
+  await writeCollection("keywords", next);
+  res.json(updated);
 });
 
 app.delete("/api/keywords/:id", async (req, res) => {
@@ -185,3 +213,7 @@ app.listen(config.port, () => {
     scopePollMinutes: config.scopePollMinutes
   });
 });
+
+function normalizeMonitorKind(value: unknown): MonitorKind | undefined {
+  return value === "topic" || value === "creator" || value === "brand" || value === "project" ? value : undefined;
+}

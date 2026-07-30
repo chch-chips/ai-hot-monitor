@@ -1,213 +1,190 @@
-# API 调研记录
+# API Research Notes
 
-日期：2026-05-27
+> 状态：旧版来源调研。
+>
+> 下一版优先接入 AI HOT v1、官方 RSS 和 GitHub Release。Firecrawl 降级为按需兜底，不再对每个扩展词广播调用。
 
-本文档记录实现前使用的 API 和框架调研。项目在编写集成代码时，必须优先参考 MCP 或官方文档，而不是依赖记忆。
+最后更新：2026-06-02
 
-## MCP 调研
+## 目的
 
-已使用 Context7 MCP 解析并查询 DeepSeek、Vite 和 Express 的当前文档。
+本文记录项目依赖的外部 API、SDK 和公开来源规则。它不是更新日志，而是实现依据。
 
-解析到的文档目标：
+## DeepSeek Chat Completions
 
-- DeepSeek API：`/websites/api-docs_deepseek_zh-cn`
-- Vite：`/websites/vite_dev`
-- Express 5：`/websites/expressjs_en_5`
+DeepSeek 提供兼容 OpenAI Chat Completions 的接口：
 
-MCP 返回了以下有用结果：
+- Base URL：`https://api.deepseek.com`
+- 主要模型：`deepseek-chat`
+- 请求格式：`messages`、`model`、`temperature` 等字段。
+- 鉴权：`Authorization: Bearer <DEEPSEEK_API_KEY>`。
 
-- DeepSeek API 使用 OpenAI-compatible Chat Completions。
-- DeepSeek base URL 为 `https://api.deepseek.com`。
-- DeepSeek API Key 使用 `DEEPSEEK_API_KEY`。
-- DeepSeek V4 Flash 模型 ID 为 `deepseek-v4-flash`。
-- DeepSeek JSON Output 使用 `response_format: { "type": "json_object" }`。
-- Vite 默认 npm scripts。
-- Vite 开发代理配置。
-- Vite 环境变量类型补充方式。
-- Express 5 基础应用创建和 JSON 响应方式。
+项目使用 DeepSeek 做两件事：
 
-## DeepSeek 接入
+- 生成监控画像：分类 `topic`、`creator`、`brand`、`project`，并输出扩展词。
+- 评估候选内容：输出是否值得保存、置信度、理由和分类。
 
-官方文档：
+实现要求：
 
-- API 文档：https://api-docs.deepseek.com/zh-cn
-- Chat Completion：https://api-docs.deepseek.com/zh-cn/api/create-chat-completion
-- JSON Output：https://api-docs.deepseek.com/zh-cn/guides/json_mode
-- 模型和价格：https://api-docs.deepseek.com/zh-cn/quick_start/pricing
+- Prompt 明确要求返回 JSON。
+- 后端必须容忍模型返回代码块、额外说明或字段缺失。
+- AI 不可用时使用规则兜底，保证扫描链路不断。
 
-接口地址：
+## Firecrawl
 
-```text
-POST https://api.deepseek.com/chat/completions
-```
+Firecrawl 在项目中承担两种角色：
 
-必需请求头：
+- `search`：开放式网页搜索，用于扩大候选集。
+- `scrape`：抓取已知搜索页或垂直站点页面，并解析主要内容。
 
-```http
-Authorization: Bearer <DEEPSEEK_API_KEY>
-Content-Type: application/json
-```
+### Search
 
-MVP 后端使用 Node 原生 `https.request` 直接调用 DeepSeek，减少 SDK 抽象层，并确保 API Key 只存在服务端。
+适用场景：
 
-## DeepSeek JSON 输出
+- 不知道具体来源页。
+- 需要跨站搜索技术文章、新闻、讨论或项目动态。
+- 需要按扩展词扩大搜索范围。
 
-DeepSeek JSON Output 当前使用：
+实现要求：
 
-```json
-{
-  "response_format": {
-    "type": "json_object"
-  }
-}
-```
+- 限制每个查询返回数量，避免单轮扫描成本失控。
+- 对 URL、标题和来源做去重。
+- Search 返回的候选仍需经过 AI 和质量过滤。
 
-DeepSeek 文档要求 prompt 中明确说明需要输出 JSON。项目会在 system prompt 中要求“只输出合法 JSON 对象，不要输出 Markdown”，并在 user prompt 中给出期望字段说明。
+### Scrape
 
-期望 AI 输出结构：
+适用场景：
 
-```json
-{
-  "isRelevant": true,
-  "isLikelyAuthentic": true,
-  "confidence": 0.86,
-  "hotnessScore": 78,
-  "riskFlags": [],
-  "summary": "中文短摘要",
-  "evidence": ["证据 1", "证据 2"],
-  "recommendedNotification": true
-}
-```
+- 搜索页或垂直站点 URL 已知。
+- 需要抓 Google News、Bing、Baidu、Sogou 微信、Sogou 账号页等页面。
+- 页面结构稳定，能从标题、链接、摘要或时间字段提取候选。
 
-实现注意事项：
+实现要求：
 
-- API Key 只能保存在服务端。
-- 模型从 `DEEPSEEK_MODEL` 读取。
-- 默认模型：`deepseek-v4-flash`。
-- 如果 DeepSeek 返回非 JSON 或字段缺失，后端使用 Zod 校验失败并记录为 AI 评估错误。
-- 非 2xx 响应应转换为结构化后端错误。
-- 单条候选 AI 评估失败时，不中断整次扫描；系统会降级保留候选，并标记“AI 评估失败”。
+- 抓取失败不能中断整轮扫描。
+- 每个来源要记录诊断信息。
+- 搜索结果页本身不能作为最终命中保存。
 
-## Firecrawl 抓取 API
+## Sogou 微信
 
-日期：2026-05-28
+Sogou 微信是公众号公开内容的重要来源。
 
-通过 Context7 查询 Firecrawl 官方文档，确认当前 Search 和 Scrape 接入方式：
+项目使用两个方向：
 
-- Endpoint：`POST https://api.firecrawl.dev/v2/search`
-- Endpoint：`POST https://api.firecrawl.dev/v2/scrape`
-- 鉴权：`Authorization: Bearer <FIRECRAWL_API_KEY>`
-- Search 请求体核心字段：
-  - `query`：搜索关键词。
-  - `limit`：返回数量。
-  - `sources`：可指定 `{ type: "web" }`、`{ type: "news" }` 等来源。
-- 响应结构包含 `success` 和 `data.web` / `data.news`，每条结果通常包含 `title`、`url`、`description` 等字段。
-- Scrape 请求体核心字段：
-  - `url`：需要抓取的页面 URL。
-  - `formats`：输出格式，例如 `["markdown"]` 或 `["markdown", "html"]`。
-- Scrape 响应结构包含 `success` 和 `data.markdown`、`data.html`、`data.metadata`。
+- 微信文章搜索：适合找某个关键词或公众号名下的文章。
+- 微信账号搜索：适合发现公众号账号、主页和名称变体。
 
-项目实现：
+实现要求：
 
-- 新增 `FIRECRAWL_API_KEY` 和 `FIRECRAWL_SEARCH_LIMIT`。
-- 未配置 API Key 时跳过 Firecrawl 驱动的扩展来源，不影响其他来源扫描。
-- Google News、Bing News、百度搜索、CSDN 搜索均通过 Firecrawl `v2/scrape` 抓取页面，再解析为 `CandidateItem`。
-- 不使用 Google/Bing/百度/CSDN 官方付费 API Key。
+- 创作者类关键词优先使用 Sogou 微信。
+- 候选需要提取标题、链接、摘要、发布时间和账号线索。
+- 账号搜索结果用于更新 `discoveredAccounts`，不直接当作热点内容保存。
 
-## Vite 接入
+## Bilibili
 
-官方文档：
+Bilibili 用于创作者视频、频道和技术视频内容。
 
-- Guide：https://vite.dev/guide/
-- Backend integration：https://vite.dev/guide/backend-integration
-- Env and mode：https://vite.dev/guide/env-and-mode
+实现方向：
 
-MCP 确认的默认脚本：
+- 搜索接口返回视频候选。
+- 候选字段包括标题、URL、发布时间、播放数、弹幕、评论和作者信息。
+- 创作者类关键词需要关注作者名、频道名和标题的匹配关系。
 
-```json
-{
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
-  }
-}
-```
+实现要求：
 
-项目使用自定义脚本同时运行前端和后端：
+- 视频发布时间参与新鲜度过滤。
+- 热度信号不能替代相关性判断。
+- 对教程、评测、发布会解读等内容，AI 可以按对象类型判断价值。
 
-```json
-{
-  "dev": "concurrently \"npm:dev:server\" \"npm:dev:web\"",
-  "dev:web": "vite",
-  "dev:server": "tsx watch server/src/app.ts",
-  "build": "tsc --noEmit && vite build"
-}
-```
+## GitHub Search
 
-开发代理：
+GitHub 用于开源项目动态。
 
-```ts
-server: {
-  proxy: {
-    "/api": "http://localhost:8787"
-  }
-}
-```
+项目关注：
 
-只有需要暴露给浏览器的变量才使用 `VITE_` 前缀。`DEEPSEEK_API_KEY` 绝不能暴露给 Vite 客户端代码。
+- 新仓库。
+- release 或 changelog 线索。
+- star、fork、更新时间等热度信号。
+- 与项目关键词或扩展词高度相关的仓库。
 
-## Express 5 接入
+实现要求：
 
-官方文档：
+- 不能只因仓库 star 高就保存旧仓库。
+- 项目类关键词优先保留 release、生态变化、重要 issue 或高质量教程。
 
-- Express 5 API：https://expressjs.com/en/5x/api.html
-- Routing：https://expressjs.com/en/guide/routing.html
-- Error handling：https://expressjs.com/en/guide/error-handling.html
+## Hacker News
 
-MCP 已确认：
+Hacker News 使用 Algolia API：
 
-- 使用 `express()` 创建应用。
-- 使用 `app.get` 等路由方法定义接口。
-- 使用 `res.json()` 返回 JSON 响应。
+- `https://hn.algolia.com/api/v1/search_by_date`
 
-SSE 接口需要设置：
+实现要求：
 
-```http
-Content-Type: text/event-stream
-Cache-Control: no-cache
-Connection: keep-alive
-```
+- 使用标题、URL、points、comments、created_at 等字段。
+- 对没有明显相关性的高分讨论仍需过滤。
 
-服务端应在连接建立后发送初始事件，并在请求关闭时移除客户端。
+## arXiv
 
-## 外部数据来源
+arXiv 用于论文动态。
 
-第一版优先使用公开、低接入成本的数据源：
+实现要求：
 
-- OpenAI 博客 RSS 或官方新闻页面。
-- Anthropic 新闻页面或可用 RSS。
-- Google AI Blog。
-- Hacker News Algolia API。
-- GitHub 针对 AI 编程主题的搜索或 release feed。
-- arXiv API。
-- Hugging Face 博客和模型动态页面，视接入可行性而定。
-- Google News、Bing News、百度搜索、CSDN 搜索，统一通过 Firecrawl 抓取层补充近期新闻和中文技术内容。
+- 解析 Atom feed。
+- 使用论文发布时间参与新鲜度过滤。
+- 论文标题和摘要必须与监控对象相关。
 
-来源适配器应支持降级处理。单个来源失败时，只产生告警事件，不应导致整个扫描失败。
+## RSS
 
-## 2026-05-29 Firecrawl Search / Scrape 复核
+RSS 是稳定来源的基础能力。
 
-本次通过 Context7 查询 Firecrawl 官方文档，确认当前推荐边界：
+实现要求：
 
-- 当输入是查询词、需要发现网页时，优先使用 Search endpoint。
-- 当已经有明确 URL、需要抓正文或页面链接时，使用 Scrape endpoint。
-- Search 支持 `query`、`limit`、`sources`、`tbs`、`scrapeOptions` 等参数，搜索语法支持 `site:` 等操作符。
-- Scrape 支持请求多种输出格式，本项目使用 `["markdown", "html", "links"]` 提高搜索结果页解析成功率。
+- 用户可配置 RSS URL。
+- 系统解析 item 的标题、链接、摘要和发布时间。
+- RSS 失败只记录诊断，不中断扫描。
 
-对应实现调整：
+## 国内网页搜索
 
-- Google News、Bing News、百度、CSDN 仍作为明确搜索入口，但 Firecrawl 抓取时不再只依赖 markdown。
-- 新增 `Firecrawl Web Search`，通过 `POST https://api.firecrawl.dev/v2/search` 为关键词补充网页候选。
-- 新增垂直官方查询：Anthropic/Claude、MindSpeed/昇腾/MindSpore、智谱/BigModel。
-- 每个来源的 Firecrawl 请求结果会写入扫描诊断，包括搜索语句、抓取 URL、返回数量、markdown/html/links 长度和错误信息。
+国内关键词需要同时使用中文搜索和垂直站点：
+
+- Baidu。
+- Bing 中文结果。
+- Sogou 网页。
+- CSDN。
+- 掘金。
+- InfoQ。
+
+实现要求：
+
+- 中文关键词不要只依赖英文新闻源。
+- 搜索页、下载页、百科页和导航页必须过滤。
+- 页面发布时间无法提取时，要降低保存优先级。
+
+## Vite
+
+前端使用 Vite 提供开发服务和生产构建：
+
+- `npm run dev`：启动开发服务。
+- `npm run build`：生成 `dist/`。
+
+实现要求：
+
+- 前端 API 通过代理或同源配置访问后端。
+- 构建产物由后端静态服务托管。
+
+## Express 和 SSE
+
+后端使用 Express 提供 HTTP API，并使用 Server-Sent Events 推送扫描状态。
+
+实现要求：
+
+- SSE 事件包含扫描开始、候选数量、保存结果和错误。
+- 前端断线后可以通过历史事件接口补状态。
+- API 返回 JSON，错误也保持结构化。
+
+## 接入原则
+
+- 外部来源不可信，所有候选都要经过去重、AI 评估和质量过滤。
+- 来源失败要进入诊断，而不是让整轮扫描失败。
+- 扩展词用于扩大召回，不能绕过最终质量判断。
+- 创作者、品牌、项目和普通主题要使用不同检索策略。

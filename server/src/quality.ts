@@ -1,5 +1,5 @@
 import { config } from "./config";
-import type { CandidateItem, Hit } from "./types";
+import type { CandidateItem, Hit, MonitorKind } from "./types";
 
 const blockingRiskTokens = [
   "misleading",
@@ -61,11 +61,14 @@ export function hasBlockingRisk(riskFlags: string[]) {
   });
 }
 
-export function candidateQualityBlockReason(candidate: CandidateItem) {
-  const ageReason = ageBlockReason(candidate);
+export function candidateQualityBlockReason(candidate: CandidateItem, kind: MonitorKind = "topic") {
+  const ageReason = ageBlockReason(candidate, kind);
   if (ageReason) return ageReason;
 
   if (candidate.sourceType === "code") {
+    if (candidate.source === "GitHub Search" && !["github_new_repo", "github_release"].includes(candidate.eventType ?? "")) {
+      return "GitHub repo update is not news";
+    }
     const stars = candidate.metrics?.stars ?? 0;
     if (!isOfficialGithubCandidate(candidate) && stars < config.minGithubStars) {
       return `GitHub stars ${stars} < ${config.minGithubStars}`;
@@ -87,18 +90,35 @@ export function candidateQualityBlockReason(candidate: CandidateItem) {
 }
 
 export function hitSurfaceBlockReason(hit: Hit) {
-  const qualityReason = candidateQualityBlockReason(hit.candidate);
+  const qualityReason = candidateQualityBlockReason(hit.candidate, hit.targetKind ?? "topic");
   if (qualityReason) return qualityReason;
+  const targetReason = targetMatchBlockReason(hit);
+  if (targetReason) return targetReason;
   if (!hit.evaluation.isRelevant) return "AI marked not relevant";
   if (!hit.evaluation.isLikelyAuthentic) return "AI marked not authentic";
   if (hasBlockingRisk(hit.evaluation.riskFlags)) return `Blocking risk: ${hit.evaluation.riskFlags.join(", ")}`;
-  if (hit.evaluation.confidence < config.minDisplayConfidence) {
-    return `Confidence ${hit.evaluation.confidence} < ${config.minDisplayConfidence}`;
+  const minConfidence = displayConfidenceForKind(hit.targetKind ?? "topic");
+  if (hit.evaluation.confidence < minConfidence) {
+    return `Confidence ${hit.evaluation.confidence} < ${minConfidence}`;
   }
-  if (hit.evaluation.hotnessScore < config.minDisplayHotness) {
-    return `Hotness ${hit.evaluation.hotnessScore} < ${config.minDisplayHotness}`;
+  const minHotness = displayHotnessForKind(hit.targetKind ?? "topic");
+  if (hit.evaluation.hotnessScore < minHotness) {
+    return `Hotness ${hit.evaluation.hotnessScore} < ${minHotness}`;
   }
   return "";
+}
+
+function targetMatchBlockReason(hit: Hit) {
+  if (hit.targetKind !== "brand") return "";
+  const targetTerms = [hit.targetName, ...(hit.targetAliases ?? [])]
+    .filter((term): term is string => Boolean(term && term.trim().length >= 2))
+    .map((term) => term.toLowerCase().replace(/\s+/g, ""));
+  if (targetTerms.length === 0) return "";
+  const text = `${hit.candidate.title} ${hit.candidate.excerpt ?? ""} ${hit.candidate.author ?? ""} ${hit.candidate.url}`
+    .toLowerCase()
+    .replace(/\s+/g, "");
+  if (targetTerms.some((term) => text.includes(term))) return "";
+  return `Brand exact match missing: ${hit.targetName ?? hit.query}`;
 }
 
 export function shouldSurfaceHit(hit: Hit) {
@@ -132,21 +152,40 @@ export function notificationBlockReason(hit: Hit) {
   return "";
 }
 
-function ageBlockReason(candidate: CandidateItem) {
+function ageBlockReason(candidate: CandidateItem, kind: MonitorKind) {
   const timestamp = candidate.publishedAt ?? candidate.fetchedAt;
   const itemTime = Date.parse(timestamp);
   if (!Number.isFinite(itemTime)) return "";
 
   const ageDays = (Date.now() - itemTime) / (24 * 60 * 60 * 1000);
-  const maxAge = candidate.sourceType === "official" ? config.maxOfficialItemAgeDays : config.maxItemAgeDays;
+  const maxAge =
+    candidate.sourceType === "official"
+      ? config.maxOfficialItemAgeDays
+      : kind === "creator"
+        ? config.maxCreatorItemAgeDays
+        : kind === "brand" || kind === "project"
+          ? config.maxBrandItemAgeDays
+          : config.maxItemAgeDays;
   if (ageDays > maxAge) {
     return `Item age ${ageDays.toFixed(1)}d > ${maxAge}d`;
   }
   return "";
 }
 
+function displayConfidenceForKind(kind: MonitorKind) {
+  if (kind === "creator") return Math.min(config.minDisplayConfidence, 0.62);
+  if (kind === "brand" || kind === "project") return Math.min(config.minDisplayConfidence, 0.65);
+  return config.minDisplayConfidence;
+}
+
+function displayHotnessForKind(kind: MonitorKind) {
+  if (kind === "creator") return Math.min(config.minDisplayHotness, 35);
+  if (kind === "brand" || kind === "project") return Math.min(config.minDisplayHotness, 50);
+  return config.minDisplayHotness;
+}
+
 function isOfficialGithubCandidate(candidate: CandidateItem) {
-  if (candidate.source !== "GitHub Search") return false;
+  if (!candidate.source.startsWith("GitHub")) return false;
   const match = candidate.url.match(/github\.com\/([^/]+)/i);
   const owner = match?.[1]?.toLowerCase();
   return Boolean(owner && officialGithubOwners.has(owner));

@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Hotspot AI - Master Feed</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "error": "#ffb4ab",
+                    "surface-container": "#201f21",
+                    "surface-container-lowest": "#0e0e10",
+                    "on-tertiary": "#003824",
+                    "surface-tint": "#d0bcff",
+                    "background": "#131315",
+                    "secondary-fixed": "#d8e2ff",
+                    "surface-container-low": "#1c1b1d",
+                    "surface": "#131315",
+                    "on-error": "#690005",
+                    "on-secondary-fixed": "#001a42",
+                    "on-tertiary-fixed-variant": "#005236",
+                    "on-background": "#e5e1e4",
+                    "surface-container-high": "#2a2a2c",
+                    "on-primary": "#3c0091",
+                    "on-secondary": "#002e6a",
+                    "on-surface-variant": "#cbc3d7",
+                    "surface-container-highest": "#353437",
+                    "inverse-primary": "#6d3bd7",
+                    "secondary": "#adc6ff",
+                    "tertiary-fixed-dim": "#4edea3",
+                    "secondary-fixed-dim": "#adc6ff",
+                    "on-surface": "#e5e1e4",
+                    "on-primary-container": "#340080",
+                    "tertiary": "#4edea3",
+                    "surface-variant": "#353437",
+                    "on-primary-fixed-variant": "#5516be",
+                    "on-tertiary-fixed": "#002113",
+                    "error-container": "#93000a",
+                    "on-primary-fixed": "#23005c",
+                    "on-error-container": "#ffdad6",
+                    "primary-fixed": "#e9ddff",
+                    "on-secondary-container": "#e6ecff",
+                    "secondary-container": "#0566d9",
+                    "primary-fixed-dim": "#d0bcff",
+                    "on-tertiary-container": "#00311f",
+                    "tertiary-container": "#00a572",
+                    "inverse-surface": "#e5e1e4",
+                    "on-secondary-fixed-variant": "#004395",
+                    "primary-container": "#a078ff",
+                    "outline-variant": "#494454",
+                    "surface-dim": "#131315",
+                    "surface-bright": "#39393b",
+                    "tertiary-fixed": "#6ffbbe",
+                    "primary": "#d0bcff",
+                    "inverse-on-surface": "#313032",
+                    "outline": "#958ea0"
+            },
+            "borderRadius": {
+                    "DEFAULT": "0.125rem",
+                    "lg": "0.25rem",
+                    "xl": "0.5rem",
+                    "full": "0.75rem"
+            },
+            "spacing": {
+                    "xl": "32px",
+                    "xs": "4px",
+                    "base": "4px",
+                    "sm": "8px",
+                    "lg": "24px",
+                    "margin-desktop": "40px",
+                    "margin-mobile": "16px",
+                    "md": "16px",
+                    "gutter": "16px"
+            },
+            "fontFamily": {
+                    "headline-lg-mobile": ["Inter"],
+                    "body-md": ["Inter"],
+                    "body-lg": ["Inter"],
+                    "label-sm": ["Inter"],
+                    "display-lg": ["Inter"],
+                    "label-md": ["Inter"],
+                    "headline-md": ["Inter"],
+                    "headline-lg": ["Inter"]
+            },
+            "fontSize": {
+                    "headline-lg-mobile": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+                    "body-md": ["16px", {"lineHeight": "24px", "fontWeight": "400"}],
+                    "body-lg": ["18px", {"lineHeight": "28px", "fontWeight": "400"}],
+                    "label-sm": ["12px", {"lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "600"}],
+                    "display-lg": ["48px", {"lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "700"}],
+                    "label-md": ["14px", {"lineHeight": "20px", "letterSpacing": "0.02em", "fontWeight": "500"}],
+                    "headline-md": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+                    "headline-lg": ["32px", {"lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "600"}]
+            }
+          }
+        }
+      }
+    </script>
+<style>
+        .glow-active {
+            box-shadow: 0 0 12px 0 rgba(208, 188, 255, 0.15);
+        }
+        /* Custom scrollbar for high-tech feel */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #353437; /* surface-variant */
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #494454; /* outline-variant */
+        }
+    </style>
+</head>
+<body class="bg-background text-on-surface font-body-md text-body-md h-screen w-full overflow-hidden flex selection:bg-primary/30 selection:text-primary">
+<!-- Decorative Gradient Orb for dynamic feel -->
+<div class="fixed top-[-100px] left-[-100px] w-[400px] h-[400px] bg-primary/20 rounded-full blur-[120px] pointer-events-none z-0"></div>
+<div class="fixed top-[-50px] right-[20%] w-[300px] h-[300px] bg-tertiary/10 rounded-full blur-[100px] pointer-events-none z-0"></div>
+<!-- Top Navigation (Replaces Left Sidebar & Old Header) -->
+<header class="fixed top-0 left-0 w-full z-50 bg-surface/60 backdrop-blur-xl border-b border-white/5 flex flex-col justify-center h-24 px-8 shadow-lg shadow-black/20">
+<div class="flex items-center justify-between w-full max-w-screen-3xl mx-auto">
+<!-- Left: Branding -->
+<div class="flex items-baseline gap-4">
+<h1 class="font-display-lg text-4xl md:text-5xl font-extrabold tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-primary via-primary-container to-secondary drop-shadow-sm">
+                Hotspot AI
+            </h1>
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase tracking-[0.2em] bg-surface-container/50 px-2 py-1 rounded border border-outline-variant/30 hidden sm:inline-block">V2.4 Command</span>
+</div>
+<!-- Center: Navigation -->
+<nav class="hidden lg:flex items-center gap-8 absolute left-1/2 -translate-x-1/2">
+<a class="flex items-center gap-2 text-primary font-semibold relative py-2 after:absolute after:bottom-0 after:left-0 after:w-full after:h-0.5 after:bg-primary after:shadow-[0_0_8px_rgba(208,188,255,0.6)]" href="#">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">sensors</span>
+<span class="font-label-md text-[15px] tracking-wide">Hotspots</span>
+</a>
+<a class="flex items-center gap-2 text-on-surface-variant hover:text-on-surface transition-colors font-medium py-2" href="#">
+<span class="material-symbols-outlined text-[20px]">monitoring</span>
+<span class="font-label-md text-[15px] tracking-wide">Monitoring</span>
+</a>
+<a class="flex items-center gap-2 text-on-surface-variant hover:text-on-surface transition-colors font-medium py-2" href="#">
+<span class="material-symbols-outlined text-[20px]">terminal</span>
+<span class="font-label-md text-[15px] tracking-wide">System Logs</span>
+</a>
+</nav>
+<!-- Right: Actions -->
+<div class="flex items-center gap-6">
+<!-- Search Bar -->
+<div class="relative group">
+<span class="material-symbols-outlined absolute left-sm top-1/2 -translate-y-1/2 text-on-surface-variant group-focus-within:text-primary transition-colors text-[20px] pl-2">search</span>
+<input class="bg-surface-container/50 backdrop-blur-sm border border-outline-variant/50 rounded-full py-2 pl-10 pr-4 font-label-md text-sm text-on-surface focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/30 transition-all w-48 md:w-64 placeholder-on-surface-variant/70 shadow-inner" placeholder="Query Intelligence..." type="text"/>
+</div>
+<!-- Icons -->
+<div class="flex items-center gap-2 text-on-surface-variant hidden md:flex">
+<button class="p-2 rounded-full hover:text-primary transition-colors duration-200 hover:bg-surface-container flex items-center justify-center">
+<span class="material-symbols-outlined text-[22px]">settings</span>
+</button>
+<button class="p-2 rounded-full hover:text-primary transition-colors duration-200 hover:bg-surface-container flex items-center justify-center">
+<span class="material-symbols-outlined text-[22px]">help</span>
+</button>
+</div>
+</div>
+</div>
+</header>
+<!-- Main Canvas: Split-Pane Layout -->
+<main class="mt-24 w-full h-[calc(100vh-96px)] flex bg-transparent relative z-10">
+<!-- Left Pane: Master List -->
+<aside class="w-[400px] flex-shrink-0 border-r border-outline-variant/50 bg-surface/40 backdrop-blur-md flex flex-col h-full z-10 relative shadow-[4px_0_24px_rgba(0,0,0,0.2)]">
+<!-- Filters/Sort Header -->
+<div class="p-md border-b border-outline-variant/50 flex items-center justify-between bg-surface/30 sticky top-0 z-20 backdrop-blur-sm">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Live Feed</span>
+<button class="flex items-center gap-xs text-primary font-label-md text-label-md hover:text-primary-fixed transition-colors">
+<span class="material-symbols-outlined text-[16px]">filter_list</span>
+                    Filter
+                </button>
+</div>
+<!-- Scrollable List -->
+<div class="flex-1 overflow-y-auto p-sm flex flex-col gap-sm">
+<!-- Active Card -->
+<div class="bg-surface-container/80 backdrop-blur border border-primary/50 p-md rounded cursor-pointer glow-active relative overflow-hidden group">
+<div class="absolute left-0 top-0 bottom-0 w-1 bg-gradient-to-b from-primary to-secondary"></div>
+<div class="flex justify-between items-start mb-sm pl-xs">
+<div class="flex items-center gap-sm">
+<span class="font-label-sm text-label-sm text-on-surface-variant bg-surface-container-highest/50 px-2 py-0.5 rounded">Source: ArXiv</span>
+<span class="font-label-sm text-label-sm text-outline">12m ago</span>
+</div>
+<div class="flex items-center gap-1 bg-primary/10 border border-primary/30 px-2 py-0.5 rounded-full">
+<span class="material-symbols-outlined text-[14px] text-primary" style="font-variation-settings: 'FILL' 1;">verified</span>
+<span class="font-label-sm text-label-sm text-primary">98%</span>
+</div>
+</div>
+<h3 class="font-headline-md text-headline-md text-on-surface mb-xs pl-xs leading-tight group-hover:text-primary transition-colors">GPT-5 Training Architecture Leak Analysis</h3>
+<p class="font-body-md text-body-md text-on-surface-variant line-clamp-2 pl-xs">Unverified but highly plausible parameter scaling methodologies extracted from recent hardware procurement manifests.</p>
+</div>
+<!-- Inactive Card 1 -->
+<div class="bg-surface/50 backdrop-blur border border-outline-variant/50 p-md rounded cursor-pointer hover:bg-surface-container-high/80 transition-colors hover:border-outline group">
+<div class="flex justify-between items-start mb-sm">
+<div class="flex items-center gap-sm">
+<span class="font-label-sm text-label-sm text-on-surface-variant bg-surface-container-highest/50 px-2 py-0.5 rounded">Source: GitHub</span>
+<span class="font-label-sm text-label-sm text-outline">1h ago</span>
+</div>
+<div class="flex items-center gap-1 bg-tertiary/10 border border-tertiary/30 px-2 py-0.5 rounded-full">
+<span class="material-symbols-outlined text-[14px] text-tertiary" style="font-variation-settings: 'FILL' 1;">bolt</span>
+<span class="font-label-sm text-label-sm text-tertiary">84%</span>
+</div>
+</div>
+<h3 class="font-headline-md text-headline-md text-on-surface mb-xs text-[18px] leading-tight group-hover:text-primary transition-colors">Llama 4 Vision Integration Benchmarks</h3>
+<p class="font-body-md text-body-md text-on-surface-variant line-clamp-2">Early community benchmarks suggest multi-modal capabilities exceeding current proprietary models in zero-shot tasks.</p>
+</div>
+<!-- Inactive Card 2 -->
+<div class="bg-surface/50 backdrop-blur border border-outline-variant/50 p-md rounded cursor-pointer hover:bg-surface-container-high/80 transition-colors hover:border-outline group">
+<div class="flex justify-between items-start mb-sm">
+<div class="flex items-center gap-sm">
+<span class="font-label-sm text-label-sm text-on-surface-variant bg-surface-container-highest/50 px-2 py-0.5 rounded">Source: SEC Filings</span>
+<span class="font-label-sm text-label-sm text-outline">3h ago</span>
+</div>
+<div class="flex items-center gap-1 bg-error/10 border border-error/30 px-2 py-0.5 rounded-full">
+<span class="material-symbols-outlined text-[14px] text-error" style="font-variation-settings: 'FILL' 1;">warning</span>
+<span class="font-label-sm text-label-sm text-error">42%</span>
+</div>
+</div>
+<h3 class="font-headline-md text-headline-md text-on-surface mb-xs text-[18px] leading-tight group-hover:text-primary transition-colors">Anthropic Infrastructure Expansion Delay</h3>
+<p class="font-body-md text-body-md text-on-surface-variant line-clamp-2">Potential supply chain bottlenecks indicated in recent compute cluster deployment timelines.</p>
+</div>
+</div>
+<!-- Pagination Bottom Bar -->
+<div class="border-t border-outline-variant/50 p-sm flex items-center justify-between bg-surface-container-low/50 backdrop-blur">
+<button class="p-xs text-on-surface-variant hover:text-primary transition-colors disabled:opacity-50" disabled="">
+<span class="material-symbols-outlined">chevron_left</span>
+</button>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Page 1 of 42</span>
+<button class="p-xs text-on-surface-variant hover:text-primary transition-colors">
+<span class="material-symbols-outlined">chevron_right</span>
+</button>
+</div>
+</aside>
+<!-- Right Pane: Expanded Detail View -->
+<section class="flex-1 h-full overflow-y-auto bg-surface-container-lowest/80 backdrop-blur-sm relative p-xl">
+<!-- Decorative Tech Background Grid -->
+<div class="absolute inset-0 pointer-events-none opacity-[0.03]" style="background-image: radial-gradient(circle at 2px 2px, #d0bcff 1px, transparent 0); background-size: 32px 32px;"></div>
+<div class="max-w-4xl mx-auto relative z-10">
+<!-- Detail Header -->
+<header class="mb-lg border-b border-outline-variant/50 pb-lg">
+<div class="flex items-center gap-md mb-md">
+<div class="bg-primary/20 text-primary p-sm rounded flex items-center justify-center border border-primary/30 shadow-[0_0_15px_rgba(208,188,255,0.15)]">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">memory</span>
+</div>
+<div class="flex flex-wrap gap-sm">
+<span class="font-label-sm text-label-sm px-3 py-1 rounded-full bg-surface-container-high/50 border border-outline-variant/50 text-on-surface">LLM Architecture</span>
+<span class="font-label-sm text-label-sm px-3 py-1 rounded-full bg-surface-container-high/50 border border-outline-variant/50 text-on-surface">Hardware Manifest</span>
+</div>
+<div class="ml-auto flex items-center gap-xs text-outline font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-[16px]">schedule</span>
+                            Captured 12 mins ago
+                        </div>
+</div>
+<h1 class="font-display-lg text-display-lg text-on-surface mb-md tracking-tight">GPT-5 Training Architecture Leak Analysis</h1>
+<div class="flex items-center gap-lg text-on-surface-variant font-label-md text-label-md">
+<div class="flex items-center gap-xs">
+<span class="material-symbols-outlined text-[18px]">account_tree</span>
+                            Source: DeepWeb node / ArXiv draft cross-ref
+                        </div>
+<div class="flex items-center gap-xs">
+<span class="material-symbols-outlined text-[18px]">fingerprint</span>
+                            Hash: 0x8f9...4a2b
+                        </div>
+</div>
+</header>
+<!-- 2-Column Data Layout -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-lg mb-xl">
+<!-- Left Col: Main Summary -->
+<div class="lg:col-span-2 space-y-md">
+<div class="bg-surface/60 backdrop-blur-md border border-outline-variant/40 rounded p-lg shadow-sm">
+<h2 class="font-headline-md text-headline-md text-on-surface mb-sm flex items-center gap-sm">
+<span class="material-symbols-outlined text-primary">subject</span>
+                                Intelligence Summary
+                            </h2>
+<div class="space-y-sm text-on-surface font-body-lg text-body-lg text-on-surface-variant leading-relaxed">
+<p>Automated ingestion nodes detected structural similarities between a purported hardware procurement manifest and theorized next-generation Mixture of Experts (MoE) routing protocols.</p>
+<p>The document suggests a move away from dense scaling toward highly specialized, dynamically loaded micro-models residing in distributed memory pools. If verified, this indicates a shift in training methodology optimizing for inference latency over raw parameter count.</p>
+</div>
+</div>
+<!-- Impact Assessment Card -->
+<div class="bg-surface/60 backdrop-blur-md border border-outline-variant/40 rounded p-lg border-l-4 border-l-tertiary shadow-sm">
+<h2 class="font-headline-md text-headline-md text-on-surface mb-sm flex items-center gap-sm">
+<span class="material-symbols-outlined text-tertiary">radar</span>
+                                Impact Assessment
+                            </h2>
+<p class="font-body-md text-body-md text-on-surface-variant mb-md">High probability of market volatility in semiconductor sector if confirmed. Hardware optimization targets shift dramatically under this paradigm.</p>
+<div class="flex gap-md">
+<div class="flex-1 bg-surface-container-lowest/50 p-sm rounded border border-outline-variant/50">
+<div class="font-label-sm text-label-sm text-outline mb-xs">Sector Focus</div>
+<div class="font-label-md text-label-md text-on-surface">Semiconductor / HBM3</div>
+</div>
+<div class="flex-1 bg-surface-container-lowest/50 p-sm rounded border border-outline-variant/50">
+<div class="font-label-sm text-label-sm text-outline mb-xs">Time Horizon</div>
+<div class="font-label-md text-label-md text-on-surface">Immediate / Q3</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Right Col: Analysis Metrics -->
+<div class="space-y-md">
+<!-- AI Confidence Panel -->
+<div class="bg-surface/60 backdrop-blur-md border border-primary/30 rounded p-lg relative overflow-hidden shadow-sm">
+<div class="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent pointer-events-none"></div>
+<h3 class="font-label-md text-label-md text-on-surface-variant mb-md uppercase tracking-widest flex items-center gap-xs">
+<span class="material-symbols-outlined text-[18px]">verified_user</span>
+                                Authenticity Engine
+                            </h3>
+<div class="flex items-end gap-sm mb-lg">
+<span class="font-display-lg text-display-lg text-primary leading-none">98</span>
+<span class="font-headline-md text-headline-md text-primary mb-1">%</span>
+</div>
+<div class="space-y-sm">
+<div>
+<div class="flex justify-between font-label-sm text-label-sm mb-xs">
+<span class="text-on-surface">Stylometric Match</span>
+<span class="text-primary">99%</span>
+</div>
+<div class="h-1 bg-surface-container-highest/50 rounded-full overflow-hidden">
+<div class="h-full bg-primary w-[99%] shadow-[0_0_8px_rgba(208,188,255,0.8)]"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between font-label-sm text-label-sm mb-xs">
+<span class="text-on-surface">Source Reputation</span>
+<span class="text-primary">94%</span>
+</div>
+<div class="h-1 bg-surface-container-highest/50 rounded-full overflow-hidden">
+<div class="h-full bg-primary w-[94%]"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between font-label-sm text-label-sm mb-xs">
+<span class="text-on-surface">Cross-Reference Validation</span>
+<span class="text-tertiary">88%</span>
+</div>
+<div class="h-1 bg-surface-container-highest/50 rounded-full overflow-hidden">
+<div class="h-full bg-tertiary w-[88%] shadow-[0_0_8px_rgba(78,222,163,0.5)]"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Actions -->
+<div class="bg-surface/60 backdrop-blur-md border border-outline-variant/40 rounded p-md flex flex-col gap-sm shadow-sm">
+<button class="w-full py-sm px-md bg-gradient-to-r from-primary to-primary-container hover:from-primary-fixed hover:to-primary text-on-primary font-label-md text-label-md rounded flex items-center justify-center gap-xs transition-all shadow-md glow-active">
+<span class="material-symbols-outlined text-[18px]">open_in_new</span>
+                                View Raw Source
+                            </button>
+<button class="w-full py-sm px-md bg-transparent border border-outline/50 text-primary hover:bg-surface-container-high hover:border-primary/50 font-label-md text-label-md rounded flex items-center justify-center gap-xs transition-colors">
+<span class="material-symbols-outlined text-[18px]">share</span>
+                                Distribute Intel
+                            </button>
+</div>
+</div>
+</div>
+<!-- Entity Extraction (Chips) -->
+<div class="border-t border-outline-variant/50 pt-md pb-xl">
+<h3 class="font-label-md text-label-md text-on-surface-variant mb-sm uppercase tracking-widest">Extracted Entities</h3>
+<div class="flex flex-wrap gap-xs">
+<span class="bg-surface/60 backdrop-blur-sm border border-outline-variant/50 text-on-surface px-3 py-1 rounded hover:border-primary/60 cursor-default transition-colors font-label-sm text-label-sm flex items-center gap-xs">
+<span class="material-symbols-outlined text-[14px] text-outline">corporate_fare</span> OpenAI
+                        </span>
+<span class="bg-surface/60 backdrop-blur-sm border border-outline-variant/50 text-on-surface px-3 py-1 rounded hover:border-primary/60 cursor-default transition-colors font-label-sm text-label-sm flex items-center gap-xs">
+<span class="material-symbols-outlined text-[14px] text-outline">memory</span> HBM3e Memory
+                        </span>
+<span class="bg-surface/60 backdrop-blur-sm border border-outline-variant/50 text-on-surface px-3 py-1 rounded hover:border-primary/60 cursor-default transition-colors font-label-sm text-label-sm flex items-center gap-xs">
+<span class="material-symbols-outlined text-[14px] text-outline">hub</span> MoE Architecture
+                        </span>
+<span class="bg-surface/60 backdrop-blur-sm border border-outline-variant/50 text-on-surface px-3 py-1 rounded hover:border-primary/60 cursor-default transition-colors font-label-sm text-label-sm flex items-center gap-xs">
+<span class="material-symbols-outlined text-[14px] text-outline">person</span> Chief Architect
+                        </span>
+</div>
+</div>
+</div>
+</section>
+</main>
+</body></html>

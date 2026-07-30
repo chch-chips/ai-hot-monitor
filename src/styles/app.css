@@ -233,6 +233,7 @@ p {
 .source-link,
 .diagnostic-head,
 .diagnostic-metrics,
+.diagnostic-profile,
 .source-mini {
   display: flex;
   align-items: center;
@@ -657,6 +658,7 @@ p {
 }
 
 .input-action input,
+.kind-select,
 .polling-grid input {
   width: 100%;
   min-height: 44px;
@@ -672,6 +674,7 @@ p {
 }
 
 .input-action input:focus,
+.kind-select:focus,
 .polling-grid input:focus {
   border-color: rgba(208, 188, 255, 0.48);
   background: rgba(255, 255, 255, 0.065);
@@ -681,6 +684,16 @@ p {
 
 .input-action input::placeholder {
   color: var(--color-ink-muted);
+}
+
+.kind-select {
+  color: var(--color-ink-dim);
+}
+
+.kind-select option,
+.keyword-chip-actions option {
+  background: #11111a;
+  color: var(--color-ink);
 }
 
 .feed-toolbar {
@@ -981,6 +994,119 @@ p {
 
 .chip:hover {
   border-color: rgba(208, 188, 255, 0.32);
+}
+
+.keyword-chip {
+  display: grid;
+  align-items: stretch;
+}
+
+.keyword-chip-main,
+.keyword-chip-actions,
+.keyword-profile {
+  display: flex;
+  align-items: center;
+}
+
+.keyword-chip-main {
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.keyword-chip-actions {
+  gap: 7px;
+}
+
+.scan-switch {
+  position: relative;
+  width: 42px;
+  min-width: 42px;
+  min-height: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  transition:
+    background 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.scan-switch span {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: block;
+  width: 18px;
+  height: 18px;
+  min-width: 0;
+  border-radius: 999px;
+  background: var(--color-ink-muted);
+  transition:
+    transform 180ms ease,
+    background 180ms ease;
+}
+
+.scan-switch.on {
+  border-color: rgba(78, 222, 163, 0.35);
+  background: rgba(78, 222, 163, 0.18);
+  box-shadow: 0 0 18px rgba(78, 222, 163, 0.12);
+}
+
+.scan-switch:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: inherit;
+}
+
+.scan-switch.on:hover {
+  background: rgba(78, 222, 163, 0.23);
+}
+
+.scan-switch.on span {
+  transform: translateX(14px);
+  background: var(--color-teal);
+}
+
+.keyword-chip-actions select {
+  min-height: 36px;
+  max-width: 126px;
+  border: 1px solid rgba(208, 188, 255, 0.16);
+  border-radius: 999px;
+  padding: 0 10px;
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--color-ink-dim);
+  font-size: 11px;
+}
+
+.keyword-profile {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.keyword-profile span,
+.keyword-profile small {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 24px;
+  align-items: center;
+  border: 1px solid rgba(78, 222, 163, 0.14);
+  border-radius: 999px;
+  padding: 0 8px;
+  background: rgba(78, 222, 163, 0.055);
+  color: var(--color-ink-muted);
+  font-size: 11px;
+  font-weight: 680;
+}
+
+.keyword-profile span {
+  border-color: rgba(255, 206, 92, 0.2);
+  background: rgba(255, 206, 92, 0.07);
+  color: var(--color-amber);
+}
+
+.keyword-profile.accounts small {
+  border-color: rgba(116, 210, 255, 0.16);
+  background: rgba(116, 210, 255, 0.055);
 }
 
 .chip span {
@@ -1447,12 +1573,15 @@ p {
 }
 
 .diagnostic-metrics,
+.diagnostic-profile,
 .source-mini {
   gap: 6px;
   flex-wrap: wrap;
 }
 
 .diagnostic-metrics span,
+.diagnostic-profile span,
+.diagnostic-profile small,
 .source-mini span {
   min-height: 26px;
   padding: 4px 8px;
@@ -1460,6 +1589,24 @@ p {
   background: rgba(255, 255, 255, 0.045);
   color: var(--color-ink-dim);
   font-size: 11px;
+}
+
+.diagnostic-profile {
+  margin-top: 9px;
+}
+
+.diagnostic-profile span {
+  background: rgba(255, 206, 92, 0.07);
+  color: var(--color-amber);
+}
+
+.diagnostic-profile small {
+  background: rgba(78, 222, 163, 0.055);
+  color: var(--color-ink-muted);
+}
+
+.diagnostic-profile.accounts small {
+  background: rgba(116, 210, 255, 0.055);
 }
 
 .source-mini .source-ok {

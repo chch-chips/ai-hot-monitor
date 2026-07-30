@@ -28,7 +28,7 @@ import { motion, useScroll, useTransform } from "motion/react";
 import { type CSSProperties, type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./lib/api";
 import { cn } from "./lib/utils";
-import type { Health, Hit, Hotspot, Keyword, MonitorEvent, ScanDiagnostic, Scope } from "./types";
+import type { Health, Hit, Hotspot, Keyword, MonitorEvent, MonitorKind, ScanDiagnostic, Scope } from "./types";
 
 type NoticeState = NotificationPermission | "unsupported";
 type SectionId = "hotspots" | "monitoring" | "timeline" | "diagnostics";
@@ -44,6 +44,21 @@ type HitFilters = {
 };
 
 const HITS_PER_PAGE = 5;
+
+const monitorKindLabels: Record<MonitorKind, string> = {
+  topic: "话题",
+  creator: "博主/账号",
+  brand: "品牌/产品",
+  project: "项目"
+};
+
+const monitorKindOptions: Array<{ value: MonitorKind | "auto"; label: string }> = [
+  { value: "auto", label: "自动识别" },
+  { value: "topic", label: "话题" },
+  { value: "creator", label: "博主/账号" },
+  { value: "brand", label: "品牌/产品" },
+  { value: "project", label: "项目" }
+];
 
 const defaultHitFilters: HitFilters = {
   timeRange: "all",
@@ -295,6 +310,8 @@ export function App() {
   const [showHitFilters, setShowHitFilters] = useState(false);
   const [hitPage, setHitPage] = useState(1);
   const [keywordText, setKeywordText] = useState("");
+  const [keywordKind, setKeywordKind] = useState<MonitorKind | "auto">("auto");
+  const [keywordScanSelection, setKeywordScanSelection] = useState<Record<string, boolean>>({});
   const [scopeText, setScopeText] = useState("");
   const [showPolling, setShowPolling] = useState(false);
   const [pollingEnabled, setPollingEnabled] = useState(true);
@@ -334,6 +351,13 @@ export function App() {
     ]);
     setHealth(nextHealth);
     setKeywords(nextKeywords);
+    setKeywordScanSelection((current) => {
+      const next: Record<string, boolean> = {};
+      nextKeywords.forEach((keyword) => {
+        next[keyword.id] = current[keyword.id] ?? true;
+      });
+      return next;
+    });
     setScopes(nextScopes);
     setHits(nextHits);
     setHotspots(nextHotspots);
@@ -344,6 +368,11 @@ export function App() {
     setScopeMinutes(nextHealth.polling.scopeMinutes);
     setSelectedHitId((current) => current ?? nextHits[0]?.id ?? null);
   }, []);
+
+  const selectedKeywordCount = useMemo(
+    () => keywords.filter((keyword) => keywordScanSelection[keyword.id] !== false).length,
+    [keywordScanSelection, keywords]
+  );
 
   useEffect(() => {
     void refresh().catch((err) => setError(err instanceof Error ? err.message : "加载失败"));
@@ -540,9 +569,28 @@ export function App() {
     event.preventDefault();
     if (!keywordText.trim()) return;
     setError("");
-    const keyword = await api.addKeyword(keywordText.trim());
+    const keyword = await api.addKeyword(keywordText.trim(), keywordKind);
     setKeywords((current) => [keyword, ...current.filter((item) => item.id !== keyword.id)]);
+    setKeywordScanSelection((current) => ({ ...current, [keyword.id]: true }));
     setKeywordText("");
+    setKeywordKind("auto");
+  };
+
+  const toggleKeywordScan = (keywordId: string) => {
+    setKeywordScanSelection((current) => ({
+      ...current,
+      [keywordId]: !(current[keywordId] ?? true)
+    }));
+  };
+
+  const updateKeywordKind = async (keyword: Keyword, kind: MonitorKind | "auto") => {
+    setError("");
+    try {
+      const updated = await api.updateKeyword(keyword.id, kind);
+      setKeywords((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "监控类型更新失败");
+    }
   };
 
   const submitScope = async (event: FormEvent) => {
@@ -555,10 +603,17 @@ export function App() {
   };
 
   const runScan = async (type: "keywords" | "scopes") => {
+    if (type === "keywords" && selectedKeywordCount === 0) {
+      setError("请至少打开一个监控词开关");
+      return;
+    }
     setLoading(true);
     setError("");
     try {
-      const result = type === "keywords" ? await api.scanKeywords() : await api.scanScopes();
+      const result =
+        type === "keywords"
+          ? await scanSelectedKeywords()
+          : await api.scanScopes();
       await refresh();
       if (result.warnings.length) {
         setError(result.warnings.slice(0, 2).join("；"));
@@ -568,6 +623,18 @@ export function App() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const scanSelectedKeywords = async () => {
+    const selected = keywords.filter((keyword) => keywordScanSelection[keyword.id] !== false);
+    const total = { scanned: 0, savedHits: 0, warnings: [] as string[] };
+    for (const keyword of selected) {
+      const result = await api.scanKeywords(keyword.id);
+      total.scanned += result.scanned;
+      total.savedHits += result.savedHits;
+      total.warnings.push(...result.warnings);
+    }
+    return total;
   };
 
   const requestNotice = async () => {
@@ -607,15 +674,52 @@ export function App() {
     <div className="chip-stack">
       {items.length === 0 && <EmptyState>还没有监控词。添加一个你真正在意的 AI 方向，然后手动扫描。</EmptyState>}
       {items.map((keyword) => (
-        <motion.span className="chip" key={keyword.id} layout>
-          <span>
-            {keyword.text}
-            <small>{dateTime(keyword.lastScannedAt)}</small>
-          </span>
-          <button aria-label={`删除监控词 ${keyword.text}`} onClick={() => api.deleteKeyword(keyword.id).then(refresh)}>
-            <Trash2 size={15} />
-          </button>
-        </motion.span>
+        <motion.article className="chip keyword-chip" key={keyword.id} layout>
+          <div className="keyword-chip-main">
+            <button
+              type="button"
+              className={cn("scan-switch", keywordScanSelection[keyword.id] !== false && "on")}
+              aria-pressed={keywordScanSelection[keyword.id] !== false}
+              aria-label={`${keywordScanSelection[keyword.id] !== false ? "本次会扫描" : "本次跳过"} ${keyword.text}`}
+              onClick={() => toggleKeywordScan(keyword.id)}
+            >
+              <span />
+            </button>
+            <span>
+              {keyword.text}
+              <small>{dateTime(keyword.lastScannedAt)}</small>
+            </span>
+            <div className="keyword-chip-actions">
+              <select
+                aria-label={`调整 ${keyword.text} 的监控类型`}
+                value={keyword.kind ?? "auto"}
+                onChange={(event) => void updateKeywordKind(keyword, event.target.value as MonitorKind | "auto")}
+              >
+                {monitorKindOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <button aria-label={`删除监控词 ${keyword.text}`} onClick={() => api.deleteKeyword(keyword.id).then(refresh)}>
+                <Trash2 size={15} />
+              </button>
+            </div>
+          </div>
+          <div className="keyword-profile">
+            <span>{keyword.kind ? monitorKindLabels[keyword.kind] : "待识别"}</span>
+            {(keyword.expandedQueries ?? []).slice(0, 5).map((query) => (
+              <small key={`${keyword.id}-${query.text}`}>{query.text}</small>
+            ))}
+          </div>
+          {(keyword.discoveredAccounts ?? []).length > 0 && (
+            <div className="keyword-profile accounts">
+              {(keyword.discoveredAccounts ?? []).slice(0, 4).map((account) => (
+                <small key={`${keyword.id}-${account.platform}-${account.url}`}>{account.platform}: {account.name}</small>
+              ))}
+            </div>
+          )}
+        </motion.article>
       ))}
     </div>
   );
@@ -1071,6 +1175,18 @@ export function App() {
 
             <form onSubmit={submitKeyword} className="input-row">
               <label htmlFor="keyword">监控词</label>
+              <select
+                className="kind-select"
+                aria-label="监控类型"
+                value={keywordKind}
+                onChange={(event) => setKeywordKind(event.target.value as MonitorKind | "auto")}
+              >
+                {monitorKindOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
               <div className="input-action">
                 <input
                   id="keyword"
@@ -1108,9 +1224,9 @@ export function App() {
             </SectionHeader>
 
             <div className="scan-actions">
-              <button className="btn-primary" onClick={() => runScan("keywords")} disabled={loading}>
+              <button className="btn-primary" onClick={() => runScan("keywords")} disabled={loading || selectedKeywordCount === 0}>
                 {loading ? <Loader2 className="spin" size={17} /> : <RefreshCw size={17} />}
-                扫描监控词
+                扫描监控词 {selectedKeywordCount}/{keywords.length}
               </button>
               <button className="btn-primary" onClick={() => runScan("scopes")} disabled={loading}>
                 {loading ? <Loader2 className="spin" size={17} /> : <Radar size={17} />}
@@ -1256,6 +1372,23 @@ export function App() {
                         <span>评估 {diagnostic.evaluatedCount}</span>
                         <span>保存 {diagnostic.savedHits}</span>
                       </div>
+                      {(diagnostic.targetKind || (diagnostic.expandedQueries?.length ?? 0) > 0) && (
+                        <div className="diagnostic-profile">
+                          {diagnostic.targetKind && <span>{monitorKindLabels[diagnostic.targetKind]}</span>}
+                          {(diagnostic.expandedQueries ?? []).slice(0, 6).map((query) => (
+                            <small key={`${diagnostic.id}-${query.text}`}>{query.text}</small>
+                          ))}
+                        </div>
+                      )}
+                      {(diagnostic.discoveredAccounts?.length ?? 0) > 0 && (
+                        <div className="diagnostic-profile accounts">
+                          {(diagnostic.discoveredAccounts ?? []).slice(0, 5).map((account) => (
+                            <small key={`${diagnostic.id}-${account.platform}-${account.url}`}>
+                              {account.platform}: {account.name}
+                            </small>
+                          ))}
+                        </div>
+                      )}
                       <div className="source-mini">
                         {diagnostic.sources.map((source, index) => (
                           <span

@@ -2,11 +2,20 @@ import { evaluateCandidate } from "./ai/deepSeek";
 import { publishEvent } from "./events/broker";
 import { collectCandidates } from "./sources";
 import { readCollection, writeCollection } from "./storage/jsonStore";
-import type { CandidateItem, Hit, Hotspot, Keyword, PollingSettings, ScanDiagnostic, ScanResult, Scope } from "./types";
+import type { CandidateItem, Hit, Hotspot, Keyword, PollingSettings, ScanDiagnostic, ScanResult, Scope, SourceFetchReport } from "./types";
 import { config } from "./config";
-import { createId, nowIso } from "./utils";
+import { createId, normalizeUrl, nowIso } from "./utils";
 import { logger } from "./logger";
 import { hitSurfaceBlockReason, notificationBlockReason, shouldNotifyHit, shouldSurfaceHit } from "./quality";
+import {
+  applyProfileToKeyword,
+  discoverAccountsFromCandidates,
+  enrichKeywordProfile,
+  mergeAccounts,
+  profileFromKeyword,
+  profileIsFresh,
+  type MonitorProfile
+} from "./intelligence";
 
 function isNotifiedHit(hit: Hit) {
   return shouldNotifyHit(hit);
@@ -121,11 +130,95 @@ function attachSavedCountsToSources(sources: ScanDiagnostic["sources"], saved: H
   }));
 }
 
+async function ensureKeywordProfile(keyword: Keyword) {
+  if (profileIsFresh(keyword)) return profileFromKeyword(keyword);
+  const profile = await enrichKeywordProfile({ text: keyword.text, requestedKind: keyword.kind });
+  Object.assign(keyword, applyProfileToKeyword(keyword, profile));
+  return profileFromKeyword(keyword);
+}
+
+function scanQueriesForProfile(keyword: Keyword, profile: MonitorProfile) {
+  const seen = new Set<string>();
+  const queries = [keyword.text, ...profile.expandedQueries.sort((a, b) => b.weight - a.weight).map((item) => item.text)]
+    .map((query) => query.trim())
+    .filter((query) => {
+      const key = query.toLowerCase();
+      if (!query || seen.has(key)) return false;
+      if (isRiskyCreatorQuery(keyword.text, profile, query)) return false;
+      seen.add(key);
+      return true;
+    });
+  return queries.slice(0, Math.max(1, config.maxScanQueriesPerKeyword));
+}
+
+function isRiskyCreatorQuery(keywordText: string, profile: MonitorProfile, query: string) {
+  if (profile.kind !== "creator") return false;
+  if (query.trim().toLowerCase() === keywordText.trim().toLowerCase()) return false;
+  const compact = query.replace(/\s+/g, "");
+  const canonical = profile.canonicalName.replace(/\s+/g, "");
+  if (compact.includes(canonical)) return false;
+  if (/^[\u3400-\u9fff]{1,2}$/u.test(compact)) return true;
+  return false;
+}
+
+function mergeCandidateResults(results: Array<{ candidates: CandidateItem[]; sourceReports: SourceFetchReport[]; warnings: string[] }>) {
+  const seen = new Set<string>();
+  const candidates: CandidateItem[] = [];
+  const sourceReports: SourceFetchReport[] = [];
+  const warnings: string[] = [];
+
+  for (const result of results) {
+    sourceReports.push(...result.sourceReports);
+    warnings.push(...result.warnings);
+  }
+
+  for (let round = 0; candidates.length < config.maxCandidatesPerQuery; round += 1) {
+    let addedThisRound = false;
+    for (const result of results) {
+      const candidate = result.candidates[round];
+      if (!candidate) continue;
+      const key = normalizeUrl(candidate.url);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push(candidate);
+      addedThisRound = true;
+      if (candidates.length >= config.maxCandidatesPerQuery) break;
+    }
+    if (!addedThisRound) break;
+  }
+
+  return {
+    candidates,
+    sourceReports,
+    warnings
+  };
+}
+
+async function collectForKeyword(keyword: Keyword, profile: MonitorProfile, scanId: string) {
+  const queries = scanQueriesForProfile(keyword, profile);
+  const results = [];
+  for (const query of queries) {
+    logger.info("scanner", `Collecting expanded query "${query}" for "${keyword.text}"`, {
+      scanId,
+      keyword: keyword.text,
+      query,
+      kind: profile.kind
+    });
+    results.push(await collectCandidates(query, scanId, {
+      targetKind: profile.kind,
+      canonicalName: profile.canonicalName,
+      aliases: profile.aliases
+    }));
+  }
+  return mergeCandidateResults(results);
+}
+
 async function evaluateForQuery(
   query: string,
   candidates: CandidateItem[],
   link: Partial<Pick<Hit, "keywordId" | "scopeId">>,
-  scanId?: string
+  scanId?: string,
+  profile?: MonitorProfile
 ) {
   const saved: Hit[] = [];
   const warnings: string[] = [];
@@ -141,11 +234,18 @@ async function evaluateForQuery(
   });
   for (const candidate of candidates.slice(0, evaluationLimit)) {
     try {
-      const evaluation = await evaluateCandidate(query, candidate);
+      const evaluation = await evaluateCandidate(query, candidate, profile ? {
+        kind: profile.kind,
+        canonicalName: profile.canonicalName,
+        aliases: profile.aliases
+      } : undefined);
       evaluatedCount += 1;
       logger.info("ai", `Evaluated "${candidate.title}"`, {
         scanId,
         query,
+        targetKind: profile?.kind,
+        targetName: profile?.canonicalName,
+        targetAliases: profile?.aliases,
         candidate,
         evaluation,
         relevant: evaluation.isRelevant,
@@ -168,6 +268,9 @@ async function evaluateForQuery(
       const hit: Hit = {
         id: createId("hit", `${query}:${candidate.url}`),
         query,
+        targetKind: profile?.kind,
+        targetName: profile?.canonicalName,
+        targetAliases: profile?.aliases,
         candidate,
         evaluation,
         createdAt: nowIso(),
@@ -225,10 +328,17 @@ export async function scanKeywords(keywordId?: string): Promise<ScanResult> {
   logger.info("scanner", `Keyword scan started`, { scanId, targetCount: targets.length, keywordId, targets });
   for (const keyword of targets) {
     const startedAt = nowIso();
-    const collected = await collectCandidates(keyword.text, scanId);
+    const profile = await ensureKeywordProfile(keyword);
+    const collected = await collectForKeyword(keyword, profile, scanId);
+    const discoveredAccounts = discoverAccountsFromCandidates(collected.candidates, profile);
+    if (discoveredAccounts.length) {
+      keyword.discoveredAccounts = mergeAccounts(keyword.discoveredAccounts ?? [], discoveredAccounts);
+      keyword.lastDiscoveredAt = nowIso();
+      profile.discoveredAccounts = keyword.discoveredAccounts;
+    }
     warnings.push(...collected.warnings);
     scanned += collected.candidates.length;
-    const evaluated = await evaluateForQuery(keyword.text, collected.candidates, { keywordId: keyword.id }, scanId);
+    const evaluated = await evaluateForQuery(keyword.text, collected.candidates, { keywordId: keyword.id }, scanId, profile);
     warnings.push(...evaluated.warnings);
     savedHits += evaluated.saved.length;
     keyword.lastScannedAt = nowIso();
@@ -238,6 +348,9 @@ export async function scanKeywords(keywordId?: string): Promise<ScanResult> {
       kind: "keywords",
       query: keyword.text,
       targetId: keyword.id,
+      targetKind: profile.kind,
+      expandedQueries: profile.expandedQueries,
+      discoveredAccounts: keyword.discoveredAccounts ?? profile.discoveredAccounts,
       startedAt,
       finishedAt: nowIso(),
       candidateCount: collected.candidates.length,

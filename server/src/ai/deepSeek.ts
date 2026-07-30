@@ -2,7 +2,7 @@ import https from "node:https";
 import { z } from "zod";
 import { config } from "../config";
 import { logger } from "../logger";
-import type { AiEvaluation, CandidateItem } from "../types";
+import type { AiEvaluation, CandidateItem, MonitorKind } from "../types";
 import { clamp } from "../utils";
 
 const evaluationSchema = z.object({
@@ -69,7 +69,42 @@ const jsonInstruction = {
     "boolean. True only for major, credible, timely AI product/model/tool/news changes. False for low-heat repos, misleading, unverified, spam, clickbait, or off-topic items."
 };
 
-export async function evaluateCandidate(query: string, candidate: CandidateItem): Promise<AiEvaluation> {
+type EvaluationContext = {
+  kind?: MonitorKind;
+  canonicalName?: string;
+  aliases?: string[];
+};
+
+function evaluationGoal(context?: EvaluationContext) {
+  if (context?.kind === "creator") {
+    return [
+      "CRITICAL: You are evaluating a CREATOR monitor. The candidate must be CONTENT BY the creator, not merely content that mentions or references them.",
+      "Check the candidate.author field carefully. If the author name does NOT match the monitored creator name (or their known aliases), this is almost certainly NOT their content — mark isRelevant=false.",
+      "Common FALSE POSITIVE patterns to REJECT:",
+      "- YouTube/social media videos that mention the creator in recommendations, sidebar, or description but are made by someone else",
+      "- Articles that quote or cite the creator but are written by other people",
+      "- Search results that match the creator's name in metadata tags but the actual content is unrelated",
+      "ONLY accept when you are confident the content ORIGINATES from the creator themselves (their channel, their account, their repo, their interview).",
+      "Genuine creator posts, videos, articles, repos, and talks may be surfaced even when they are not major AI industry news."
+    ].join(" ");
+  }
+  if (context?.kind === "brand") {
+    return [
+      "Evaluate whether this candidate is a credible update, official mention, product change, market signal, or important discussion about the monitored brand/product.",
+      "Reward official sources, exact brand matches, key people, product names, and high-signal ecosystem news.",
+      "Reject generic keyword matches that only contain split words or unrelated navigation/tutorial noise."
+    ].join(" ");
+  }
+  if (context?.kind === "project") {
+    return [
+      "Evaluate whether this candidate is a credible update about the monitored project, repository, release, ecosystem, issue, integration, or usage change.",
+      "Reward official repos, releases, changelogs, and concrete technical updates."
+    ].join(" ");
+  }
+  return "Evaluate whether this candidate deserves to appear in an AI hot-news monitor.";
+}
+
+export async function evaluateCandidate(query: string, candidate: CandidateItem, context?: EvaluationContext): Promise<AiEvaluation> {
   if (!config.deepSeekApiKey) {
     logger.warn("ai", "DEEPSEEK_API_KEY is missing; using local heuristic evaluation");
     return fallbackEvaluation(query, candidate);
@@ -85,9 +120,9 @@ export async function evaluateCandidate(query: string, candidate: CandidateItem)
         {
           role: "system",
           content: [
-            "You are a strict AI-news signal evaluator.",
-            "The product goal is to save user attention: only major, credible, timely AI changes should be surfaced.",
-            "Do not reward keyword stuffing. Do not recommend low-star personal GitHub projects, rumors, misleading claims, spam, or low-importance content.",
+            "You are a strict signal evaluator for a monitoring product.",
+            "The product goal is to save user attention: only credible, timely, useful changes should be surfaced.",
+            "Apply the monitored target kind carefully. Do not reward keyword stuffing, split-word matches, rumors, misleading claims, spam, or low-importance content.",
             "Return exactly one valid JSON object. Do not return Markdown."
           ].join(" ")
         },
@@ -95,9 +130,12 @@ export async function evaluateCandidate(query: string, candidate: CandidateItem)
           role: "user",
           content: JSON.stringify(
             {
-              task: "Evaluate whether this candidate deserves to appear in an AI hot-news monitor.",
+              task: evaluationGoal(context),
               outputJsonShape: jsonInstruction,
               monitoredTopic: query,
+              targetKind: context?.kind ?? "topic",
+              canonicalName: context?.canonicalName,
+              aliases: context?.aliases ?? [],
               candidate
             },
             null,
